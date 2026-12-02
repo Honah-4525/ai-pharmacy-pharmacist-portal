@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Pharmacy Uganda | Pharmacist Portal</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f6f8;
+      margin: 0;
+      padding: 20px;
+      color: #172b3a;
+    }
+    .container {
+      max-width: 650px;
+      margin: 35px auto;
+    }
+    .card {
+      background: white;
+      padding: 22px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 10px rgba(0,0,0,.06);
+    }
+    h1 { color: #087b70; font-size: 24px; }
+    h2 { font-size: 19px; }
+    input, button {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 13px;
+      margin: 8px 0;
+      border-radius: 7px;
+      font-size: 15px;
+    }
+    input { border: 1px solid #ccd5dc; }
+    button {
+      background: #087b70;
+      color: white;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button.secondary { background: #526574; }
+    button:disabled { opacity: .6; }
+    .message { margin: 12px 0; font-size: 14px; }
+    .document {
+      border: 1px solid #e1e7eb;
+      padding: 14px;
+      border-radius: 8px;
+      margin: 12px 0;
+    }
+    .hidden { display: none; }
+    small { color: #60717e; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>AI Pharmacy Uganda</h1>
+      <p>Secure Pharmacist Portal</p>
+    </div>
+
+    <div class="card" id="loginPanel">
+      <h2>Pharmacist Login</h2>
+      <input id="email" type="email"
+        placeholder="Pharmacist email" autocomplete="username">
+      <input id="password" type="password"
+        placeholder="Password" autocomplete="current-password">
+      <button id="loginButton">Sign in</button>
+      <div class="message" id="loginMessage"></div>
+    </div>
+
+    <div class="card hidden" id="dashboard">
+      <h2>Prescription Documents</h2>
+      <p id="userEmail"></p>
+      <button id="refreshButton">Refresh prescriptions</button>
+      <button class="secondary" id="logoutButton">Sign out</button>
+      <div class="message" id="dashboardMessage"></div>
+      <div id="documents"></div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL =
+      "https://uahzkgdtfgodstwibtxs.supabase.co";
+
+    // Replace this placeholder with your Supabase publishable
+    // key (or legacy anon public key).
+    const SUPABASE_ANON_KEY = "sb_publishable_2YeDqog0j4BseojIhX51eQ_YANzHXuL";
+
+    const client = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_ANON_KEY
+    );
+
+    const loginPanel = document.getElementById("loginPanel");
+    const dashboard = document.getElementById("dashboard");
+    const loginMessage = document.getElementById("loginMessage");
+    const dashboardMessage = document.getElementById("dashboardMessage");
+    const documents = document.getElementById("documents");
+
+    function showMessage(element, message) {
+      element.textContent = message;
+    }
+
+    function showDashboard(session) {
+      loginPanel.classList.add("hidden");
+      dashboard.classList.remove("hidden");
+      document.getElementById("userEmail").textContent =
+        "Signed in as: " + session.user.email;
+      loadDocuments();
+    }
+
+    function showLogin() {
+      dashboard.classList.add("hidden");
+      loginPanel.classList.remove("hidden");
+      documents.replaceChildren();
+    }
+
+    async function login() {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (!email || !password) {
+        showMessage(loginMessage, "Enter your email and password.");
+        return;
+      }
+
+      const button = document.getElementById("loginButton");
+      button.disabled = true;
+      showMessage(loginMessage, "Signing in...");
+
+      const { data, error } = await client.auth.signInWithPassword({
+        email,
+        password
+      });
+
+      button.disabled = false;
+
+      if (error) {
+        showMessage(loginMessage, error.message);
+        return;
+      }
+
+      showMessage(loginMessage, "");
+      showDashboard(data.session);
+    }
+
+    async function loadDocuments() {
+      documents.replaceChildren();
+      showMessage(dashboardMessage, "Loading prescriptions...");
+
+      const { data, error } = await client
+        .from("prescription_documents")
+        .select("id, order_id, storage_path, mime_type, uploaded_at")
+        .order("uploaded_at", { ascending: false });
+
+      if (error) {
+        showMessage(
+          dashboardMessage,
+          "Could not load prescriptions: " + error.message
+        );
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        showMessage(
+          dashboardMessage,
+          "No prescriptions are available for your pharmacy."
+        );
+        return;
+      }
+
+      showMessage(
+        dashboardMessage,
+        data.length + " prescription document(s) found."
+      );
+
+      data.forEach((doc) => {
+        const card = document.createElement("div");
+        card.className = "document";
+
+        const heading = document.createElement("strong");
+        heading.textContent = "Prescription document";
+
+        const order = document.createElement("p");
+        order.textContent = "Order: " + doc.order_id;
+
+        const type = document.createElement("small");
+        type.textContent = "File type: " + doc.mime_type;
+
+        const openButton = document.createElement("button");
+        openButton.textContent = "Open prescription";
+
+        openButton.addEventListener("click", async () => {
+          openButton.disabled = true;
+          openButton.textContent = "Opening...";
+
+          const { data: file, error: downloadError } =
+            await client.storage
+              .from("prescriptions")
+              .download(doc.storage_path);
+
+          openButton.disabled = false;
+          openButton.textContent = "Open prescription";
+
+          if (downloadError) {
+            alert("Unable to open file: " + downloadError.message);
+            return;
+          }
+
+          const objectUrl = URL.createObjectURL(file);
+          const newWindow = window.open(objectUrl, "_blank");
+
+          if (!newWindow) {
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = "prescription-" + doc.order_id;
+            link.click();
+          }
+
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+        });
+
+        card.append(heading, order, type, openButton);
+        documents.appendChild(card);
+      });
+    }
+
+    async function logout() {
+      await client.auth.signOut();
+      showLogin();
+    }
+
+    document.getElementById("loginButton")
+      .addEventListener("click", login);
+
+    document.getElementById("refreshButton")
+      .addEventListener("click", loadDocuments);
+
+    document.getElementById("logoutButton")
+      .addEventListener("click", logout);
+
+    client.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        showDashboard(session);
+      } else {
+        showLogin();
+      }
+    });
+  </script>
+</body>
+</html>
