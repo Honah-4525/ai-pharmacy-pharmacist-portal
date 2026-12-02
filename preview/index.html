@@ -225,6 +225,34 @@
           card.appendChild(verifyButton);
         }
 
+        if (
+          order &&
+          ["submitted", "awaiting_pharmacist"].includes(order.status) &&
+          (!order.prescription_required || order.prescription_verified_by)
+        ) {
+          const confirmButton = document.createElement("button");
+          confirmButton.textContent = "Confirm order";
+          confirmButton.addEventListener("click", async () => {
+            const confirmed = window.confirm("Confirm that this demo order can be accepted by your pharmacy?");
+            if (!confirmed) return;
+            confirmButton.disabled = true;
+            confirmButton.textContent = "Confirming...";
+            const { data, error } = await client.rpc("respond_to_customer_order", {
+              p_order_id: doc.order_id,
+              p_decision: "confirm"
+            });
+            if (error) {
+              confirmButton.disabled = false;
+              confirmButton.textContent = "Confirm order";
+              alert("Order confirmation was not completed: " + error.message);
+              return;
+            }
+            alert("Demo order confirmed successfully.");
+            await loadDocuments();
+          });
+          card.appendChild(confirmButton);
+        }
+
         documents.appendChild(card);
       });
     }
