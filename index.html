@@ -222,7 +222,7 @@
         });
         card.appendChild(openButton);
 
-        if (order && order.is_demo === true && order.prescription_required && !order.prescription_verified_by) {
+        if (order && order.is_demo === true && order.prescription_required && !order.prescription_verified_by && !demoTestedOrderIds.has(order.id)) {
           const testButton = document.createElement("button");
           testButton.textContent = "Record demo workflow test";
           testButton.addEventListener("click", async () => {
