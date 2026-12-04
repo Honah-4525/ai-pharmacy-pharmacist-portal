@@ -96,7 +96,7 @@
         return;
       }
       showMessage(loginMessage, "");
-      showDashboard(data.session);
+      // The auth-state listener opens the dashboard and loads documents once.
     }
 
     function addLine(parent, label, value) {
