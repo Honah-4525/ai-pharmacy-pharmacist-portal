@@ -22,7 +22,7 @@
     small, .muted { color: #60717e; }
     .status { display: inline-block; padding: 5px 9px; border-radius: 14px; background: #edf2f5; font-size: 12px; margin: 6px 0; }
     .verified { background: #e4f5ed; color: #17643e; }
-    .warning { color: #8a4b08; }
+    .warning { background: #fff4df; color: #8a4b08; }
   </style>
 </head>
 <body>
@@ -150,6 +150,18 @@
         medicines = data || [];
       }
 
+      const { data: demoEvents, error: demoEventsError } = await client
+        .from("order_events")
+        .select("order_id, event_type")
+        .in("order_id", orderIds)
+        .eq("event_type", "demo_verification_workflow_tested");
+
+      if (demoEventsError) {
+        showMessage(dashboardMessage, "Documents loaded, but demo workflow history could not be checked: " + demoEventsError.message);
+        return;
+      }
+
+      const demoTestedOrderIds = new Set((demoEvents || []).map(event => event.order_id));
       const orderById = new Map((orders || []).map(order => [order.id, order]));
       const medicineById = new Map(medicines.map(medicine => [medicine.id, medicine]));
       showMessage(dashboardMessage, docs.length + " prescription document(s) found.");
@@ -174,8 +186,16 @@
         addLine(card, "Uploaded:", new Date(doc.uploaded_at).toLocaleString());
 
         const status = document.createElement("span");
-        status.className = "status" + (order && order.prescription_verified_by ? " verified" : "");
-        status.textContent = order && order.prescription_verified_by ? (order.is_demo ? "Demo verification recorded" : "Prescription verified") : "Awaiting pharmacist review";
+        if (order && order.prescription_verified_by) {
+          status.className = "status verified";
+          status.textContent = order.is_demo ? "Demo verification recorded" : "Prescription verified";
+        } else if (order && order.is_demo === true && demoTestedOrderIds.has(order.id)) {
+          status.className = "status warning";
+          status.textContent = "Demo workflow tested — not clinically verified";
+        } else {
+          status.className = "status";
+          status.textContent = "Awaiting pharmacist review";
+        }
         card.appendChild(status);
 
         const openButton = document.createElement("button");
