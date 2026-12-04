@@ -61,6 +61,7 @@
     const loginMessage = document.getElementById("loginMessage");
     const dashboardMessage = document.getElementById("dashboardMessage");
     const documents = document.getElementById("documents");
+    let documentsLoadVersion = 0;
 
     function showMessage(element, message) {
       element.textContent = message;
@@ -108,6 +109,7 @@
     }
 
     async function loadDocuments() {
+      const loadVersion = ++documentsLoadVersion;
       documents.replaceChildren();
       showMessage(dashboardMessage, "Loading prescriptions and order details...");
 
@@ -116,6 +118,7 @@
         .select("id, order_id, storage_path, mime_type, uploaded_at")
         .order("uploaded_at", { ascending: false });
 
+      if (loadVersion !== documentsLoadVersion) return;
       if (docsError) {
         showMessage(dashboardMessage, "Could not load prescriptions: " + docsError.message);
         return;
@@ -131,6 +134,7 @@
         .select("id, medicine_id, quantity, status, prescription_required, prescription_verified_by, is_demo")
         .in("id", orderIds);
 
+      if (loadVersion !== documentsLoadVersion) return;
       if (ordersError) {
         showMessage(dashboardMessage, "Documents loaded, but order details could not be loaded: " + ordersError.message);
         return;
@@ -143,6 +147,7 @@
           .from("medicines")
           .select("id, generic_name, brand_name, strength, dosage_form")
           .in("id", medicineIds);
+        if (loadVersion !== documentsLoadVersion) return;
         if (error) {
           showMessage(dashboardMessage, "Order records loaded, but medicine details could not be loaded: " + error.message);
           return;
@@ -156,6 +161,7 @@
         .in("order_id", orderIds)
         .eq("event_type", "demo_verification_workflow_tested");
 
+      if (loadVersion !== documentsLoadVersion) return;
       if (demoEventsError) {
         showMessage(dashboardMessage, "Documents loaded, but demo workflow history could not be checked: " + demoEventsError.message);
         return;
