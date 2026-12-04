@@ -203,26 +203,26 @@
         card.appendChild(openButton);
 
         if (order && order.is_demo === true && order.prescription_required && !order.prescription_verified_by) {
-          const verifyButton = document.createElement("button");
-          verifyButton.textContent = "Verify prescription";
-          verifyButton.addEventListener("click", async () => {
-            const confirmed = window.confirm("DEMO WORKFLOW TEST ONLY. This file is not a valid prescription. Continue only to test the demo verification workflow; this does not approve a real prescription or provide clinical authorization.");
+          const testButton = document.createElement("button");
+          testButton.textContent = "Record demo workflow test";
+          testButton.addEventListener("click", async () => {
+            const confirmed = window.confirm("DEMO WORKFLOW TEST ONLY. This uploaded file is not a valid prescription. Continue only to record that the portal workflow was tested. No prescription will be clinically verified or approved.");
             if (!confirmed) return;
-            verifyButton.disabled = true;
-            verifyButton.textContent = "Verifying...";
-            const { data, error } = await client.rpc("verify_order_prescription", {
+            testButton.disabled = true;
+            testButton.textContent = "Recording test...";
+            const { data, error } = await client.rpc("record_demo_verification_workflow_test", {
               p_order_id: doc.order_id
             });
             if (error) {
-              verifyButton.disabled = false;
-              verifyButton.textContent = "Verify prescription";
-              alert("Verification was not completed: " + error.message);
+              testButton.disabled = false;
+              testButton.textContent = "Record demo workflow test";
+              alert("Demo workflow test was not recorded: " + error.message);
               return;
             }
-            alert("Demo workflow test recorded. This is not clinical approval or validation of a real prescription.");
+            alert("Demo workflow test recorded successfully. The order remains unverified; no clinical approval was performed.");
             await loadDocuments();
           });
-          card.appendChild(verifyButton);
+          card.appendChild(testButton);
         }
 
         documents.appendChild(card);
