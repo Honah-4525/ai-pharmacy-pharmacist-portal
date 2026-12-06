@@ -23,6 +23,13 @@
     .status { display: inline-block; padding: 5px 9px; border-radius: 14px; background: #edf2f5; font-size: 12px; margin: 6px 0; }
     .verified { background: #e4f5ed; color: #17643e; }
     .warning { background: #fff4df; color: #8a4b08; }
+    .review-actions { border-top: 1px solid #e1e7eb; margin-top: 14px; padding-top: 12px; }
+    .review-actions textarea { width: 100%; min-height: 82px; box-sizing: border-box; padding: 11px; border: 1px solid #ccd5dc; border-radius: 7px; font: inherit; resize: vertical; }
+    .review-actions .decision-buttons { display: grid; grid-template-columns: 1fr; gap: 7px; }
+    .review-actions button { margin: 3px 0; }
+    .review-actions button.reject { background: #a83232; }
+    .review-actions button.more-info { background: #8a5a13; }
+    .review-history { background: #f3f6f8; border-radius: 7px; padding: 10px; margin: 10px 0; }
   </style>
 </head>
 <body>
@@ -113,6 +120,20 @@
       documents.replaceChildren();
       showMessage(dashboardMessage, "Loading prescriptions and order details...");
 
+      // Clinical decisions are shown only to an authenticated assigned pharmacist.
+      let isAssignedPharmacist = false;
+      const { data: authData } = await client.auth.getUser();
+      const currentUserId = authData && authData.user ? authData.user.id : null;
+      if (currentUserId) {
+        const { data: membership } = await client
+          .from("pharmacy_staff")
+          .select("role")
+          .eq("id", currentUserId)
+          .maybeSingle();
+        isAssignedPharmacist = !!membership && membership.role === "pharmacist";
+      }
+      if (loadVersion !== documentsLoadVersion) return;
+
       const { data: docs, error: docsError } = await client
         .from("prescription_documents")
         .select("id, order_id, storage_path, mime_type, uploaded_at")
@@ -167,7 +188,20 @@
         return;
       }
 
+      const { data: reviews, error: reviewsError } = await client
+        .from("prescription_reviews")
+        .select("id, order_id, prescription_document_id, reviewer_user_id, decision, reason, created_at")
+        .in("order_id", orderIds)
+        .order("created_at", { ascending: false });
+
+      if (loadVersion !== documentsLoadVersion) return;
+      if (reviewsError) {
+        showMessage(dashboardMessage, "Documents loaded, but prescription review history could not be checked: " + reviewsError.message);
+        return;
+      }
+
       const demoTestedOrderIds = new Set((demoEvents || []).map(event => event.order_id));
+      const reviewByDocumentId = new Map((reviews || []).map(review => [review.prescription_document_id, review]));
       const orderById = new Map((orders || []).map(order => [order.id, order]));
       const medicineById = new Map(medicines.map(medicine => [medicine.id, medicine]));
       showMessage(dashboardMessage, docs.length + " prescription document(s) found.");
@@ -175,6 +209,7 @@
       docs.forEach(doc => {
         const order = orderById.get(doc.order_id);
         const medicine = order ? medicineById.get(order.medicine_id) : null;
+        const review = reviewByDocumentId.get(doc.id) || null;
         const card = document.createElement("div");
         card.className = "document";
 
@@ -192,7 +227,16 @@
         addLine(card, "Uploaded:", new Date(doc.uploaded_at).toLocaleString());
 
         const status = document.createElement("span");
-        if (order && order.prescription_verified_by) {
+        if (review && review.decision === "approved") {
+          status.className = "status verified";
+          status.textContent = "Prescription approved by pharmacist";
+        } else if (review && review.decision === "rejected") {
+          status.className = "status warning";
+          status.textContent = "Prescription review rejected";
+        } else if (review && review.decision === "more_information_required") {
+          status.className = "status warning";
+          status.textContent = "More information requested";
+        } else if (order && order.prescription_verified_by) {
           status.className = "status verified";
           status.textContent = order.is_demo ? "Demo verification recorded" : "Prescription verified";
         } else if (order && order.is_demo === true && demoTestedOrderIds.has(order.id)) {
@@ -203,6 +247,94 @@
           status.textContent = "Awaiting pharmacist review";
         }
         card.appendChild(status);
+
+        if (review) {
+          const history = document.createElement("div");
+          history.className = "review-history";
+          addLine(history, "Decision:", review.decision.replaceAll("_", " "));
+          if (review.reason) addLine(history, "Pharmacist's reason:", review.reason);
+          addLine(history, "Reviewed:", new Date(review.created_at).toLocaleString());
+          history.appendChild(document.createTextNode("Recorded by an assigned pharmacy pharmacist."));
+          card.appendChild(history);
+        }
+
+        if (
+          order &&
+          order.is_demo === false &&
+          order.prescription_required === true &&
+          ["submitted", "awaiting_pharmacist"].includes(order.status) &&
+          !order.prescription_verified_by &&
+          !review
+        ) {
+          if (isAssignedPharmacist) {
+            const reviewPanel = document.createElement("div");
+            reviewPanel.className = "review-actions";
+
+            const instruction = document.createElement("p");
+            instruction.textContent = "Review the prescription document before recording a professional decision. A demo order cannot be clinically approved.";
+            reviewPanel.appendChild(instruction);
+
+            const reasonInput = document.createElement("textarea");
+            reasonInput.maxLength = 1000;
+            reasonInput.placeholder = "Reason required for rejection or a request for more information (maximum 1,000 characters)";
+            reviewPanel.appendChild(reasonInput);
+
+            const decisionButtons = document.createElement("div");
+            decisionButtons.className = "decision-buttons";
+
+            async function recordDecision(decision, button) {
+              const reason = reasonInput.value.trim();
+              if (decision !== "approved" && !reason) {
+                alert("Please enter a reason for this decision.");
+                reasonInput.focus();
+                return;
+              }
+              if (decision === "approved" && !window.confirm("Confirm that you have personally reviewed this prescription and are professionally satisfied that it can be approved. This does not confirm the pharmacy order or arrange delivery.")) {
+                return;
+              }
+              button.disabled = true;
+              button.textContent = "Recording decision...";
+              const { error } = await client.rpc("record_prescription_review", {
+                p_order_id: doc.order_id,
+                p_document_id: doc.id,
+                p_decision: decision,
+                p_reason: decision === "approved" ? null : reason
+              });
+              if (error) {
+                button.disabled = false;
+                button.textContent = decision === "approved" ? "Approve prescription" :
+                  decision === "rejected" ? "Reject prescription" : "Request more information";
+                alert("The review decision was not recorded: " + error.message);
+                return;
+              }
+              alert("Prescription review decision recorded. The order has not been confirmed or sent for delivery.");
+              await loadDocuments();
+            }
+
+            const approveButton = document.createElement("button");
+            approveButton.textContent = "Approve prescription";
+            approveButton.addEventListener("click", () => recordDecision("approved", approveButton));
+
+            const rejectButton = document.createElement("button");
+            rejectButton.className = "reject";
+            rejectButton.textContent = "Reject prescription";
+            rejectButton.addEventListener("click", () => recordDecision("rejected", rejectButton));
+
+            const moreInfoButton = document.createElement("button");
+            moreInfoButton.className = "more-info";
+            moreInfoButton.textContent = "Request more information";
+            moreInfoButton.addEventListener("click", () => recordDecision("more_information_required", moreInfoButton));
+
+            decisionButtons.append(approveButton, rejectButton, moreInfoButton);
+            reviewPanel.appendChild(decisionButtons);
+            card.appendChild(reviewPanel);
+          } else {
+            const note = document.createElement("p");
+            note.className = "muted";
+            note.textContent = "Only an assigned pharmacist can record a clinical prescription decision.";
+            card.appendChild(note);
+          }
+        }
 
         const openButton = document.createElement("button");
         openButton.textContent = "Open prescription";
