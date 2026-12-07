@@ -40,6 +40,12 @@
 
   <div id="app" class="hidden">
     <div id="roleNotice" class="notice hidden"></div>
+    <div class="card hidden" id="dispenserTestCard">
+      <h2>Dispenser database permission self-check</h2>
+      <p class="notice">This staging-only check sends a deliberately invalid zero-quantity adjustment using your signed-in dispenser session. The database should reject it at the role check. It cannot change stock or create a movement.</p>
+      <button id="runDispenserTest" type="button">Run no-change permission test</button>
+      <div id="dispenserTestMessage" class="message"></div>
+    </div>
     <div class="card" id="receiveCard">
       <h2>Receive synthetic stock</h2>
       <p class="muted">Choose a catalogue medicine, set its selling price and reorder threshold, then record a batch and quantity.</p>
@@ -223,6 +229,7 @@
       el("roleNotice").textContent = "DISPENSER ACCESS — READ ONLY. You can view current inventory and stock movement history, but you cannot receive, adjust, or otherwise change stock records. Contact the owner or pharmacist for inventory changes.";
       el("roleNotice").classList.remove("hidden");
     }
+    el("dispenserTestCard").classList.toggle("hidden", canManageInventory);
     el("app").classList.remove("hidden");
     el("refresh").disabled = false;
     el("logout").disabled = false;
@@ -581,6 +588,42 @@
     el("conditionForm").reset();
     el("conditionReason").value="";
     await refreshAll();
+  });
+
+  el("runDispenserTest").addEventListener("click", async () => {
+    if (staffRole !== "staff" || !pharmacyId) {
+      message("dispenserTestMessage", "This check is available only to a signed-in dispenser account.");
+      return;
+    }
+    if (!batchRows.length) {
+      message("dispenserTestMessage", "No staging batch is available. Refresh inventory and try again.");
+      return;
+    }
+    const button = el("runDispenserTest");
+    button.disabled = true;
+    button.textContent = "Testing database permission…";
+    message("dispenserTestMessage", "Sending a zero-quantity adjustment request. No stock change is intended.");
+    try {
+      const { error } = await client.rpc("adjust_inventory_batch", {
+        p_pharmacy_id: pharmacyId,
+        p_batch_id: batchRows[0].id,
+        p_quantity_change: 0,
+        p_reason: "SEJU staging dispenser permission test — no-change request"
+      });
+      const errorText = error ? String(error.message || "") : "";
+      if (error && /Only owners and pharmacists can adjust stock/i.test(errorText)) {
+        message("dispenserTestMessage", "PASS — the database rejected the dispenser at the owner/pharmacist role check. No stock or movement was changed.", true);
+      } else if (error) {
+        message("dispenserTestMessage", "NOT CONFIRMED — the database rejected the request, but for an unexpected reason: " + errorText);
+      } else {
+        message("dispenserTestMessage", "FAIL — the database did not reject the request as expected. Stop testing and report this result. The request used a zero quantity.");
+      }
+    } catch (e) {
+      message("dispenserTestMessage", "NOT CONFIRMED — the test could not complete: " + String(e && e.message ? e.message : e));
+    } finally {
+      button.disabled = false;
+      button.textContent = "Run no-change permission test";
+    }
   });
 
   el("refresh").addEventListener("click",refreshAll);
