@@ -1,151 +1,28 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Search medicine availability at verified SEJU Health pharmacy partners.">
-  <title>SEJU Health | Medicine Search</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <style>
-    *{box-sizing:border-box}
-    body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}
-    .container{max-width:760px;margin:22px auto}
-    .card{background:#fff;padding:20px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
-    h1{color:#087b70;font-size:26px;margin:0 0 8px}
-    h2{font-size:19px;margin:0 0 12px}
-    p{line-height:1.5}
-    .status{display:inline-block;padding:6px 10px;border-radius:14px;font-size:12px;font-weight:bold}
-    .warning{background:#fff4df;color:#8a4b08}
-    .muted{color:#60717e;font-size:13px}
-    label{display:block;font-weight:bold;margin:12px 0 6px}
-    input,button{width:100%;padding:13px;border-radius:7px;font-size:16px}
-    input{border:1px solid #ccd5dc;background:#fff}
-    button{border:0;background:#087b70;color:#fff;font-weight:bold;cursor:pointer;margin-top:10px}
-    button:disabled{opacity:.6;cursor:wait}
-    .message{font-size:14px;margin-top:12px;white-space:pre-wrap}
-    .result{border:1px solid #e1e7eb;border-radius:9px;padding:15px;margin:12px 0}
-    .result h3{margin:0 0 8px;font-size:17px}
-    .price{font-size:20px;font-weight:bold;color:#087b70;margin:8px 0}
-    .tag{display:inline-block;background:#e4f5ed;color:#17643e;padding:5px 8px;border-radius:14px;font-size:12px;font-weight:bold}
-    .rx{background:#fff4df;color:#8a4b08}
-    .notice{background:#eef5f7;border-left:4px solid #087b70;padding:12px;border-radius:6px;font-size:13px;color:#405563}
-    a{color:#087b70}
-    footer{font-size:12px;color:#60717e;text-align:center;padding:8px}
-  </style>
-</head>
-<body>
-  <main class="container">
-    <section class="card">
-      <h1>SEJU Health</h1>
-      <p><strong>Find medicine availability</strong></p>
-      <span class="status warning">STAGING DEMONSTRATION · NOT A LIVE ORDERING SERVICE</span>
-      <p class="muted">Search medicine names, brands or strengths to see matching stock at verified pharmacy partners.</p>
-      <div class="notice">This demonstration uses staging data. Only verified pharmacies with active inventory and positive, non-expired stock can appear. Search results do not reserve medicine or confirm an order.</div>
-    </section>
-
-    <section class="card">
-      <h2>Search medicines</h2>
-      <form id="searchForm">
-        <label for="query">Medicine name, brand or strength</label>
-        <input id="query" type="search" minlength="2" maxlength="100" placeholder="For example, paracetamol 500mg" autocomplete="off" required>
-        <button id="searchButton" type="submit">Search verified pharmacies</button>
-      </form>
-      <div id="message" class="message" role="status" aria-live="polite"></div>
-      <div id="results" aria-live="polite"></div>
-    </section>
-
-    <section class="card">
-      <h2>Important information</h2>
-      <p class="muted">Availability can change. A search result is not a reservation, prescription approval or guarantee that medicine will still be in stock when you visit.</p>
-      <p class="muted">If a medicine requires a prescription, a qualified pharmacist must verify the prescription before supply. SEJU Health does not diagnose conditions or prescribe medicines.</p>
-      <p class="muted">No customer details, patient information or prescription documents are requested or stored by this search page.</p>
-    </section>
-    <footer>SEJU Health · Healthcare, Connected. · Staging demonstration only</footer>
-  </main>
-
-  <script>
-    "use strict";
-    const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
-    // Public publishable key. Search is restricted by the database function.
-    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
-    const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-    const form = document.getElementById("searchForm");
-    const queryInput = document.getElementById("query");
-    const searchButton = document.getElementById("searchButton");
-    const message = document.getElementById("message");
-    const results = document.getElementById("results");
-
-    function addText(parent, tag, value, className) {
-      const node = document.createElement(tag);
-      node.textContent = value == null || value === "" ? "Not provided" : String(value);
-      if (className) node.className = className;
-      parent.appendChild(node);
-      return node;
-    }
-
-    function formatPrice(value) {
-      if (value == null || value === "") return "Price not provided";
-      const amount = Number(value);
-      if (!Number.isFinite(amount)) return "Price not provided";
-      return "UGX " + new Intl.NumberFormat("en-UG", {
-        maximumFractionDigits: 2
-      }).format(amount);
-    }
-
-    function renderResults(rows) {
-      results.replaceChildren();
-      rows.forEach(row => {
-        const card = document.createElement("article");
-        card.className = "result";
-        const medicineTitle = [row.generic_name, row.brand_name, row.strength, row.dosage_form]
-          .filter(Boolean).join(" · ");
-        addText(card, "h3", medicineTitle || "Medicine details unavailable");
-        addText(card, "p", row.category ? "Category: " + row.category : "Category not provided", "muted");
-        addText(card, "p", formatPrice(row.selling_price), "price");
-        addText(card, "p", row.pharmacy_name + (row.district ? " · " + row.district : ""));
-        addText(card, "span", row.available ? "Available at last check" : "Availability not confirmed", "tag");
-        if (row.requires_prescription) {
-          addText(card, "p", "Prescription required — pharmacist verification is necessary before supply.", "status rx");
-        } else {
-          addText(card, "p", "Prescription flag: not required in the current catalogue record.", "muted");
-        }
-        results.appendChild(card);
-      });
-    }
-
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      const query = queryInput.value.trim();
-      results.replaceChildren();
-      if (query.length < 2 || query.length > 100) {
-        message.textContent = "Enter at least 2 characters and no more than 100.";
-        return;
-      }
-      searchButton.disabled = true;
-      searchButton.textContent = "Searching…";
-      message.textContent = "Checking verified pharmacy availability…";
-      try {
-        const { data, error } = await client.rpc("search_public_medicine_availability", {
-          p_query: query
-        });
-        if (error) {
-          message.textContent = "The search is temporarily unavailable. Please try again later.";
-          return;
-        }
-        const rows = Array.isArray(data) ? data : [];
-        if (!rows.length) {
-          message.textContent = "No matching medicine is currently listed by a verified pharmacy in this staging search. This does not mean the medicine is unavailable everywhere.";
-          return;
-        }
-        message.textContent = rows.length + " matching verified pharmacy listing(s). Results are not reservations.";
-        renderResults(rows);
-      } catch (error) {
-        message.textContent = "The search is temporarily unavailable. Please try again later.";
-      } finally {
-        searchButton.disabled = false;
-        searchButton.textContent = "Search verified pharmacies";
-      }
-    });
-  </script>
-</body>
-</html>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Search medicine availability at verified SEJU Health pharmacy partners.">
+<title>SEJU Health | Medicine Search</title><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}.container{max-width:760px;margin:22px auto}.card{background:#fff;padding:20px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:26px;margin:0 0 8px}h2{font-size:19px;margin:0 0 12px}p{line-height:1.5}.status{display:inline-block;padding:6px 10px;border-radius:14px;font-size:12px;font-weight:bold}.warning{background:#fff4df;color:#8a4b08}.muted{color:#60717e;font-size:13px}label{display:block;font-weight:bold;margin:12px 0 6px}input,button{width:100%;padding:13px;border-radius:7px;font-size:16px}input{border:1px solid #ccd5dc;background:#fff}button{border:0;background:#087b70;color:#fff;font-weight:bold;cursor:pointer;margin-top:10px}button:disabled{opacity:.6;cursor:wait}.message{font-size:14px;margin-top:12px;white-space:pre-wrap}.summary{background:#eef5f7;border:1px solid #dce8eb;border-radius:9px;padding:14px;margin:14px 0}.summary strong{color:#087b70}.result{border:1px solid #e1e7eb;border-radius:9px;padding:15px;margin:12px 0;background:#fff}.result h3{margin:0 0 8px;font-size:17px}.price{font-size:20px;font-weight:bold;color:#087b70;margin:8px 0}.tag{display:inline-block;background:#e4f5ed;color:#17643e;padding:5px 8px;border-radius:14px;font-size:12px;font-weight:bold}.rx{background:#fff4df;color:#8a4b08}.notice{background:#eef5f7;border-left:4px solid #087b70;padding:12px;border-radius:6px;font-size:13px;color:#405563}a{color:#087b70}footer{font-size:12px;color:#60717e;text-align:center;padding:8px}
+</style></head>
+<body><main class="container">
+<section class="card"><h1>SEJU Health</h1><p><strong>Find medicine availability</strong></p><span class="status warning">STAGING DEMONSTRATION · NOT A LIVE ORDERING SERVICE</span><p class="muted">Search medicine names, brands or strengths to see matching stock at verified pharmacy partners.</p><div class="notice">This demonstration uses staging data. Only verified pharmacies with active inventory and positive, non-expired stock can appear. Search results do not reserve medicine or confirm an order.</div></section>
+<section class="card"><h2>Search medicines</h2><form id="searchForm"><label for="query">Medicine name, brand or strength</label><input id="query" type="search" minlength="2" maxlength="100" placeholder="For example, paracetamol 500mg" autocomplete="off" required><button id="searchButton" type="submit">Search verified pharmacies</button></form><div id="message" class="message" role="status" aria-live="polite"></div><div id="summary" class="summary" hidden aria-live="polite"></div><div id="results" aria-live="polite"></div></section>
+<section class="card"><h2>How to read these results</h2><p class="muted">Each listing shows medicine details from the pharmacy catalogue, its listed price, pharmacy name and district. The district is a general area, not a street address or directions.</p><p class="muted">Where the same generic medicine, strength and dosage form appears at more than one pharmacy, listings are shown from lower to higher listed price. Pack size is not currently provided, so check that products and quantities are comparable before making a decision.</p><p class="muted">Availability means positive, non-expired stock was found when the database search ran. It is not a reservation or guarantee that medicine will still be in stock when you visit.</p></section>
+<section class="card"><h2>Important information</h2><p class="muted">If a medicine requires a prescription, a qualified pharmacist must verify the prescription before supply. SEJU Health does not diagnose conditions or prescribe medicines.</p><p class="muted">No customer details, patient information or prescription documents are requested or stored by this search page. No ordering, reservation, payment or delivery is available here.</p></section>
+<footer>SEJU Health · Healthcare, Connected. · Staging demonstration only</footer></main>
+<script>
+"use strict";
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const form=document.getElementById("searchForm"),queryInput=document.getElementById("query"),searchButton=document.getElementById("searchButton"),message=document.getElementById("message"),summary=document.getElementById("summary"),results=document.getElementById("results");
+function addText(parent,tag,value,className){const node=document.createElement(tag);node.textContent=value==null||value===""?"Not provided":String(value);if(className)node.className=className;parent.appendChild(node);return node}
+function formatPrice(value){if(value==null||value==="")return "Price not provided";const amount=Number(value);if(!Number.isFinite(amount))return "Price not provided";return "UGX "+new Intl.NumberFormat("en-UG",{maximumFractionDigits:2}).format(amount)}
+function groupKey(row){return [row.generic_name||"",row.strength||"",row.dosage_form||""].join("|").toLowerCase()}
+function renderSummary(rows){summary.replaceChildren();summary.hidden=false;addText(summary,"strong",rows.length+" matching verified pharmacy listing(s)");const groups=new Map();rows.forEach(row=>{const price=Number(row.selling_price);if(!Number.isFinite(price))return;const key=groupKey(row);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row)});let lowest=null;groups.forEach(group=>{if(group.length<2)return;const sorted=[...group].sort((a,b)=>Number(a.selling_price)-Number(b.selling_price));if(!lowest||Number(sorted[0].selling_price)<Number(lowest.selling_price))lowest=sorted[0]});if(lowest){addText(summary,"p","Lowest listed price among matching generic medicine, strength and dosage-form listings: "+formatPrice(lowest.selling_price)+" at "+(lowest.pharmacy_name||"the listed pharmacy")+".");addText(summary,"p","Catalogue comparison only. Pack size is not supplied, so confirm that products are comparable.")}else{addText(summary,"p","No like-for-like multi-pharmacy price comparison is available for these results yet. Listings are ordered by listed price.")}}
+function renderResults(rows){results.replaceChildren();const sorted=[...rows].sort((a,b)=>{const ap=Number(a.selling_price),bp=Number(b.selling_price);if(!Number.isFinite(ap))return 1;if(!Number.isFinite(bp))return -1;return ap-bp});const grouped=new Map();sorted.forEach(row=>{const key=groupKey(row);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(row)});const lowestByGroup=new Map();grouped.forEach((group,key)=>{if(group.length>1){const prices=group.map(r=>Number(r.selling_price)).filter(Number.isFinite);if(prices.length)lowestByGroup.set(key,Math.min(...prices))}});sorted.forEach(row=>{const card=document.createElement("article");card.className="result";const title=[row.generic_name,row.brand_name,row.strength,row.dosage_form].filter(Boolean).join(" · ");addText(card,"h3",title||"Medicine details unavailable");addText(card,"p",row.category?"Category: "+row.category:"Category not provided","muted");addText(card,"p",formatPrice(row.selling_price),"price");addText(card,"p","Pharmacy: "+(row.pharmacy_name||"Name not provided"));addText(card,"p","District: "+(row.district||"Not provided"));if(lowestByGroup.has(groupKey(row))&&Number(row.selling_price)===lowestByGroup.get(groupKey(row)))addText(card,"span","Lowest listed price for this matching medicine","tag");addText(card,"p",row.available?"Positive, non-expired stock found at last check":"Availability not confirmed","muted");if(row.requires_prescription)addText(card,"p","Prescription required — pharmacist verification is necessary before supply.","status rx");else addText(card,"p","Prescription flag: not required in the current catalogue record.","muted");results.appendChild(card)})}
+form.addEventListener("submit",async event=>{event.preventDefault();const query=queryInput.value.trim();results.replaceChildren();summary.replaceChildren();summary.hidden=true;if(query.length<2||query.length>100){message.textContent="Enter at least 2 characters and no more than 100.";return}searchButton.disabled=true;searchButton.textContent="Searching…";message.textContent="Checking verified pharmacy availability…";try{const {data,error}=await client.rpc("search_public_medicine_availability",{p_query:query});if(error){message.textContent="The search is temporarily unavailable. Please try again later.";return}const rows=Array.isArray(data)?data:[];if(!rows.length){message.textContent="No matching medicine is currently listed by a verified pharmacy in this staging search. This does not mean the medicine is unavailable everywhere.";return}message.textContent=rows.length+" matching verified pharmacy listing(s). Results are not reservations.";renderSummary(rows);renderResults(rows)}catch(error){message.textContent="The search is temporarily unavailable. Please try again later."}finally{searchButton.disabled=false;searchButton.textContent="Search verified pharmacies"}});
+</script></body></html>
