@@ -84,7 +84,12 @@
   }
   function safeCell(value) { return value === null || value === undefined || value === "" ? "—" : String(value); }
   function makeTable(headers, rows) {
-    if (!rows.length) return '<p class="muted">No records yet.</p>';
+    if (!rows.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No records yet.";
+      return empty;
+    }
     const table = document.createElement("table");
     const thead = document.createElement("thead");
     const hr = document.createElement("tr");
