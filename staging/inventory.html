@@ -80,6 +80,32 @@
       <div id="adjustMessage" class="message"></div>
     </div>
 
+    <div class="card" id="conditionCard">
+      <h2>Record damaged or expired stock</h2>
+      <p class="notice">For owners and pharmacists only. This removes affected units from available batch stock and records the reason. Use only for synthetic staging data. Returned medicines are not handled here; they require separate quarantine and inspection.</p>
+      <form id="conditionForm">
+        <label for="conditionBatch">Batch</label>
+        <select id="conditionBatch" required></select>
+        <div class="grid">
+          <div>
+            <label for="conditionType">Stock condition</label>
+            <select id="conditionType" required>
+              <option value="damaged_out">Damaged stock</option>
+              <option value="expired_out">Expired stock</option>
+            </select>
+          </div>
+          <div>
+            <label for="conditionQuantity">Quantity to remove</label>
+            <input id="conditionQuantity" type="number" min="1" step="1" required>
+          </div>
+        </div>
+        <label for="conditionReason">Reason / reference</label>
+        <input id="conditionReason" maxlength="500" placeholder="e.g. Synthetic damaged-stock test" required>
+        <button id="conditionButton" type="submit">Record stock condition</button>
+      </form>
+      <div id="conditionMessage" class="message"></div>
+    </div>
+
     <div class="card">
       <h2>Recent stock movements</h2>
       <div id="movementList"><p class="muted">Loading…</p></div>
@@ -152,6 +178,7 @@
     }
     el("identity").textContent = "Signed in as: " + userData.user.email + " · " + pharmacy.name + " · Role: " + staffRole;
     el("adjustmentCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
+    el("conditionCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
     el("app").classList.remove("hidden");
     el("refresh").disabled = false;
     el("logout").disabled = false;
@@ -221,6 +248,22 @@
     if (!select) return;
     const previous=select.value;
     select.replaceChildren();
+    const conditionSelect=el("conditionBatch");
+    const previousCondition=conditionSelect ? conditionSelect.value : "";
+    if (conditionSelect) {
+      conditionSelect.replaceChildren();
+      const conditionPlaceholder=document.createElement("option");
+      conditionPlaceholder.value="";
+      conditionPlaceholder.textContent=batchRows.length?"Choose a batch":"No batches available";
+      conditionSelect.appendChild(conditionPlaceholder);
+      batchRows.forEach(b=>{
+        const option=document.createElement("option");
+        option.value=b.id;
+        option.textContent=b.medicine_name+" | "+b.batch_number+" | "+b.quantity_on_hand+" units | exp "+b.expiry_date;
+        conditionSelect.appendChild(option);
+      });
+      if (batchRows.some(b=>b.id===previousCondition)) conditionSelect.value=previousCondition;
+    }
     const placeholder=document.createElement("option");
     placeholder.value=""; placeholder.textContent=batchRows.length?"Choose a batch":"No batches available";
     select.appendChild(placeholder);
@@ -328,6 +371,49 @@
     }
     message("adjustMessage","Success: batch "+selected.batch_number+" was adjusted by "+(quantityChange>0?"+":"")+quantityChange+" units.",true);
     el("adjustForm").reset();
+    await refreshAll();
+  });
+
+  el("conditionForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!pharmacyId || !["owner","pharmacist"].includes(staffRole)) return;
+    const batchId=el("conditionBatch").value;
+    const movementType=el("conditionType").value;
+    const quantity=Number(el("conditionQuantity").value);
+    const reason=el("conditionReason").value.trim();
+    if (!batchId || !["damaged_out","expired_out"].includes(movementType) ||
+        !Number.isInteger(quantity) || quantity<=0 || reason.length<3) {
+      message("conditionMessage","Choose a batch, select damaged or expired stock, enter a positive whole number, and provide a reason of at least 3 characters.");
+      return;
+    }
+    const selected=batchRows.find(b=>b.id===batchId);
+    if (!selected) {
+      message("conditionMessage","That batch is no longer available. Refresh inventory and try again.");
+      return;
+    }
+    if (quantity>selected.quantity_on_hand) {
+      message("conditionMessage","The quantity exceeds the available batch stock. Check the physical count and try again.");
+      return;
+    }
+    const conditionLabel=movementType==="damaged_out"?"damaged":"expired";
+    if (!window.confirm("STAGING TEST ONLY: remove "+quantity+" "+conditionLabel+" units from batch "+selected.batch_number+"? This will reduce available stock and record the reason. No production stock or customer order will be changed.")) return;
+    const button=el("conditionButton");
+    button.disabled=true; button.textContent="Recording…";
+    message("conditionMessage","Recording the stock condition…");
+    const { error }=await client.rpc("record_inventory_condition_movement",{
+      p_pharmacy_id:pharmacyId,
+      p_batch_id:batchId,
+      p_movement_type:movementType,
+      p_quantity:quantity,
+      p_reason:reason
+    });
+    button.disabled=false; button.textContent="Record stock condition";
+    if (error) {
+      message("conditionMessage","The stock condition was not recorded: "+error.message+" Please refresh inventory before retrying.");
+      await refreshAll(); return;
+    }
+    message("conditionMessage","Success: "+quantity+" "+conditionLabel+" units were removed from batch "+selected.batch_number+" and recorded in the movement history.",true);
+    el("conditionForm").reset();
     await refreshAll();
   });
 
