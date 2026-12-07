@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEJU Health | Staging Stock Movement Report</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}.container{max-width:1100px;margin:20px auto}.card{background:#fff;padding:18px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:24px}h2{font-size:19px;margin-top:0}.muted{color:#60717e;font-size:13px}.status{display:inline-block;padding:5px 9px;border-radius:14px;background:#fff4df;color:#8a4b08;font-size:12px}.message{font-size:14px;white-space:pre-wrap;margin:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}label{display:block;font-weight:bold;font-size:13px;margin:8px 0 5px}input,select,button,.nav{box-sizing:border-box;width:100%;padding:11px;border:1px solid #ccd5dc;border-radius:7px;font-size:14px;background:white}button,.nav{display:inline-block;text-align:center;border:0;background:#087b70;color:white;font-weight:bold;text-decoration:none;cursor:pointer;margin:4px 4px 4px 0}.secondary{background:#526574}button:disabled{opacity:.55;cursor:not-allowed}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}th{white-space:nowrap}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{width:auto;min-width:120px}.metric{border:1px solid #e1e7eb;border-radius:8px;padding:12px}.metric strong{display:block;font-size:21px;margin-top:6px}.nowrap{white-space:nowrap;overflow-wrap:anywhere}.reason{min-width:190px;max-width:320px;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body><div class="container">
+<div class="card">
+<h1>SEJU Health</h1><p>Staging Pharmacy Stock Movement Report — synthetic test environment only</p>
+<span class="status">STAGING ONLY · READ-ONLY · NO PRODUCTION DATA</span>
+<p class="muted">This report reads the assigned pharmacy's complete stock movement ledger using the signed-in session and existing row-level security. It cannot change stock, approve records, or send notifications.</p>
+<p id="identity" class="muted">Checking signed-in session…</p>
+<a class="nav secondary" href="owner-overview.html">Back to owner overview</a>
+<a class="nav secondary" href="inventory.html">Back to inventory management</a>
+<button id="refresh" disabled>Refresh report</button>
+<button id="export" class="secondary" disabled>Export all filtered results to CSV</button>
+<div id="message" class="message"></div>
+</div>
+<div id="report" hidden>
+<div class="card"><h2>Movement filters</h2>
+<div class="grid">
+<div><label for="fromDate">From date</label><input id="fromDate" type="date"></div>
+<div><label for="toDate">To date</label><input id="toDate" type="date"></div>
+<div><label for="typeFilter">Movement type</label><select id="typeFilter"><option value="">All movement types</option><option value="stock_received">Stock received</option><option value="adjustment_in">Adjustment in</option><option value="adjustment_out">Adjustment out</option><option value="return_in">Return restocked</option><option value="damaged_out">Damaged stock removed</option><option value="expired_out">Expired stock removed</option></select></div>
+<div><label for="batchFilter">Batch</label><select id="batchFilter"><option value="">All batches</option></select></div>
+<div><label for="reasonFilter">Search reason / reference</label><input id="reasonFilter" maxlength="120" placeholder="Type a word or reference"></div>
+</div>
+<div class="actions"><button id="apply">Apply filters</button><button id="clear" class="secondary">Clear filters</button></div>
+<p class="muted">Date filters use this device's local calendar dates. Search matches movement reason text. Results are ordered newest first.</p>
+</div>
+<div class="card"><h2>Filtered movement summary</h2><div id="metrics" class="grid"></div><p id="rangeInfo" class="muted"></p></div>
+<div class="card"><h2>Stock movement ledger</h2><div id="table" class="table-wrap"><p class="muted">Loading movements…</p></div><div class="actions"><button id="previous" class="secondary" disabled>Previous page</button><button id="next" class="secondary" disabled>Next page</button></div><p id="pageInfo" class="muted"></p></div>
+</div>
+</div>
+<script>
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_ANON_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+const el=id=>document.getElementById(id);
+const PAGE_SIZE=50;
+let pharmacyId=null,inventoryIds=[],inventoryRows=[],batchRows=[],medicineById=new Map(),inventoryById=new Map(),batchById=new Map();
+let currentPage=0,totalRows=0,currentFilters=null,loadedRows=[],busy=false;
+function message(s){el("message").textContent=s;}
+function localStart(date){return new Date(date+"T00:00:00").toISOString();}
+function localEnd(date){const d=new Date(date+"T00:00:00");d.setDate(d.getDate()+1);return d.toISOString();}
+function makeQuery(filters,withCount=false){
+ let q=client.from("inventory_movements").select("id,inventory_id,batch_id,movement_type,quantity_change,reason,actor_user_id,stocktake_session_id,created_at",{count:withCount?"exact":undefined}).in("inventory_id",inventoryIds).order("created_at",{ascending:false}).order("id",{ascending:false});
+ if(filters.from)q=q.gte("created_at",localStart(filters.from));
+ if(filters.to)q=q.lt("created_at",localEnd(filters.to));
+ if(filters.type)q=q.eq("movement_type",filters.type);
+ if(filters.batch)q=q.eq("batch_id",filters.batch);
+ if(filters.reason)q=q.ilike("reason","%"+filters.reason.replace(/[%_,]/g," ")+"%");
+ return q;
+}
+function csv(v){const s=v===null||v===undefined?"":String(v);return '"'+s.replace(/"/g,'""')+'"';}
+function rowDetails(m){
+ const b=batchById.get(m.batch_id),i=inventoryById.get(m.inventory_id),med=i?medicineById.get(i.medicine_id):null;
+ return {date:new Date(m.created_at).toLocaleString(),medicine:med?[med.generic_name,med.brand_name,med.strength,med.dosage_form].filter(Boolean).join(" / "):"Medicine",batch:b?.batch_number||m.batch_id,expiry:b?.expiry_date||"",type:m.movement_type,change:(m.quantity_change>0?"+":"")+m.quantity_change,reason:m.reason||"",actor:m.actor_user_id||"",stocktake:m.stocktake_session_id||""};
+}
+function renderTable(rows){
+ if(!rows.length){el("table").textContent="No stock movements match these filters.";return;}
+ const t=document.createElement("table"),thead=document.createElement("thead"),hr=document.createElement("tr");
+ ["Date and time","Medicine","Batch","Expiry","Movement","Change","Reason / reference","Actor user ID","Stocktake session"].forEach(x=>{const th=document.createElement("th");th.textContent=x;hr.appendChild(th)});thead.appendChild(hr);t.appendChild(thead);
+ const body=document.createElement("tbody");
+ rows.forEach(m=>{const d=rowDetails(m),tr=document.createElement("tr");[d.date,d.medicine,d.batch,d.expiry,d.type,d.change,d.reason,d.actor,d.stocktake].forEach((v,index)=>{const td=document.createElement("td");td.textContent=v||"—";if(index===6)td.className="reason";if(index===0||index===2||index===4||index===5)td.className+=" nowrap";tr.appendChild(td)});body.appendChild(tr)});t.appendChild(body);el("table").replaceChildren(t);
+}
+function renderMetrics(rows){
+ let positive=0,negative=0,received=0,adjustments=0,returns=0,condition=0;
+ rows.forEach(x=>{if(x.quantity_change>0)positive+=x.quantity_change;else negative+=Math.abs(x.quantity_change);if(x.movement_type==="stock_received")received++;if(["adjustment_in","adjustment_out"].includes(x.movement_type))adjustments++;if(x.movement_type==="return_in")returns++;if(["damaged_out","expired_out"].includes(x.movement_type))condition++;});
+ const metrics=el("metrics");metrics.replaceChildren();
+ [["Matching movements",String(totalRows)],["Units moved in",String(positive)],["Units moved out",String(negative)],["Receipts",String(received)],["Adjustments",String(adjustments)],["Restocked returns",String(returns)],["Damaged / expired removals",String(condition)]].forEach(([label,value])=>{const d=document.createElement("div");d.className="metric";const s=document.createElement("span");s.className="muted";s.textContent=label;const b=document.createElement("strong");b.textContent=value;d.append(s,b);metrics.appendChild(d);});
+}
+function filtersFromUI(){return {from:el("fromDate").value,to:el("toDate").value,type:el("typeFilter").value,batch:el("batchFilter").value,reason:el("reasonFilter").value.trim()};}
+async function loadPage(reset=false){
+ if(busy)return;if(reset)currentPage=0;
+ if(!inventoryIds.length){message("No inventory records were found for this pharmacy.");return;}
+ const f=filtersFromUI();if(f.from&&f.to&&f.from>f.to){message("The start date must be on or before the end date.");return;}
+ busy=true;el("apply").disabled=true;el("refresh").disabled=true;el("export").disabled=true;message("Loading filtered stock movements…");
+ try{
+  const countResult=await makeQuery(f,true).select("id",{count:"exact",head:true});
+  if(countResult.error)throw countResult.error;
+  totalRows=countResult.count||0;currentFilters=f;
+  const start=currentPage*PAGE_SIZE;
+  const result=await makeQuery(f).range(start,start+PAGE_SIZE-1);
+  if(result.error)throw result.error;
+  loadedRows=result.data||[];renderTable(loadedRows);renderMetrics(loadedRows);
+  const first=totalRows?start+1:0,last=Math.min(start+loadedRows.length,totalRows);
+  el("rangeInfo").textContent="Showing "+first+"–"+last+" of "+totalRows+" matching movements. Summary totals below cover this page; CSV export covers all matching movements.";
+  el("pageInfo").textContent="Page "+(currentPage+1)+" · "+PAGE_SIZE+" records per page";
+  el("previous").disabled=currentPage===0;el("next").disabled=start+loadedRows.length>=totalRows||loadedRows.length===0;
+  message("Report refreshed. Read-only staging data for the assigned pharmacy.");
+ }catch(e){message("Could not load movement report: "+(e.message||String(e)));}finally{busy=false;el("apply").disabled=false;el("refresh").disabled=false;el("export").disabled=totalRows===0;}
+}
+async function exportAll(){
+ if(busy||!currentFilters||!totalRows)return;
+ busy=true;el("export").disabled=true;message("Preparing CSV for all matching movement records…");
+ try{
+  const all=[];for(let start=0;start<totalRows;start+=500){const r=await makeQuery(currentFilters).range(start,Math.min(start+499,totalRows-1));if(r.error)throw r.error;all.push(...(r.data||[]));if(!r.data?.length)break;}
+  const headers=["Date and time","Medicine","Batch number","Expiry date","Movement type","Quantity change","Reason / reference","Actor user ID","Stocktake session ID"];
+  const lines=[headers,...all.map(m=>{const d=rowDetails(m);return [d.date,d.medicine,d.batch,d.expiry,d.type,d.change,d.reason,d.actor,d.stocktake];})];
+  const blob=new Blob(["\uFEFF"+lines.map(r=>r.map(csv).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="seju-staging-stock-movements-"+new Date().toISOString().slice(0,10)+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  message("CSV export prepared with "+all.length+" matching movement records. STAGING DATA ONLY.");
+ }catch(e){message("CSV export failed: "+(e.message||String(e)));}finally{busy=false;el("export").disabled=totalRows===0;}
+}
+async function initialise(){
+ const {data:s,error:se}=await client.auth.getSession(),session=s?.session;if(se||!session){el("identity").textContent="No active sign-in. Sign in through the main pharmacist portal, then open this report in the same browser.";return;}
+ const {data:u,error:ue}=await client.auth.getUser();if(ue||!u.user){el("identity").textContent="Unable to verify your signed-in account. Sign in again.";return;}
+ const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();if(me||!m){el("identity").textContent="No pharmacy staff membership was found.";return;}
+ if(!["owner","pharmacist"].includes(m.role)){el("identity").textContent="Access restricted. This report is available to pharmacy owners and pharmacists only.";return;}
+ pharmacyId=m.pharmacy_id;
+ const {data:p,error:pe}=await client.from("pharmacies").select("name,district").eq("id",pharmacyId).maybeSingle();if(pe||!p){el("identity").textContent="Could not load the assigned pharmacy.";return;}
+ el("identity").textContent="Signed in as: "+u.user.email+" · "+p.name+" · Role: "+m.role+" · "+(p.district||"");
+ const ir=await client.from("pharmacy_inventory").select("id,medicine_id").eq("pharmacy_id",pharmacyId);if(ir.error){message("Inventory access failed: "+ir.error.message);return;}
+ inventoryRows=ir.data||[];inventoryIds=inventoryRows.map(x=>x.id);inventoryById=new Map(inventoryRows.map(x=>[x.id,x]));
+ if(inventoryIds.length){
+  const [br,mr]=await Promise.all([client.from("inventory_batches").select("id,inventory_id,batch_number,expiry_date").in("inventory_id",inventoryIds),client.from("medicines").select("id,generic_name,brand_name,strength,dosage_form").in("id",[...new Set(inventoryRows.map(x=>x.medicine_id))])]);
+  if(br.error||mr.error){message("Could not load batch or medicine details: "+(br.error?.message||mr.error?.message));return;}
+  batchRows=br.data||[];batchById=new Map(batchRows.map(x=>[x.id,x]));medicineById=new Map((mr.data||[]).map(x=>[x.id,x]));
+  batchRows.sort((a,b)=>(a.batch_number||"").localeCompare(b.batch_number||"")).forEach(b=>{const o=document.createElement("option");o.value=b.id;o.textContent=b.batch_number+" · "+(b.expiry_date||"no expiry");el("batchFilter").appendChild(o);});
+ }
+ el("report").hidden=false;el("refresh").disabled=false;await loadPage(true);
+}
+el("apply").addEventListener("click",()=>loadPage(true));
+el("clear").addEventListener("click",()=>{["fromDate","toDate","typeFilter","batchFilter","reasonFilter"].forEach(id=>el(id).value="");loadPage(true);});
+el("refresh").addEventListener("click",()=>loadPage(false));
+el("export").addEventListener("click",exportAll);
+el("previous").addEventListener("click",()=>{if(currentPage>0){currentPage--;loadPage(false);}});
+el("next").addEventListener("click",()=>{if((currentPage+1)*PAGE_SIZE<totalRows){currentPage++;loadPage(false);}});
+client.auth.onAuthStateChange((_event,session)=>{if(!session){el("report").hidden=true;el("identity").textContent="Signed out. Sign in through the main pharmacist portal.";el("refresh").disabled=true;}});
+initialise();
+</script></body></html>
