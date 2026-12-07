@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEJU Health | Staging Owner Overview</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}
+.container{max-width:1000px;margin:20px auto}.card{background:#fff;padding:18px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+h1{color:#087b70;font-size:24px}h2{font-size:19px;margin-top:0}.muted{color:#60717e;font-size:13px}
+.status{display:inline-block;padding:5px 9px;border-radius:14px;background:#fff4df;color:#8a4b08;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.metric{border:1px solid #e1e7eb;border-radius:9px;padding:14px}.metric strong{display:block;font-size:22px;margin-top:8px;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}
+.table-wrap{overflow-x:auto}.message{font-size:14px;white-space:pre-wrap;margin:10px 0}
+button,.nav{display:inline-block;box-sizing:border-box;padding:12px 15px;margin:6px 6px 6px 0;border:0;border-radius:7px;background:#087b70;color:white;font-weight:bold;text-decoration:none;cursor:pointer}
+.secondary{background:#526574}.warning{color:#8a4b08}.danger{color:#9b2420}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>SEJU Health</h1>
+    <p>Staging Pharmacy Owner Overview — synthetic test environment only</p>
+    <span class="status">STAGING ONLY · READ-ONLY · NO PRODUCTION DATA</span>
+    <p class="muted">This overview reads your assigned pharmacy's inventory and movement records. It cannot change stock or send notifications.</p>
+    <p id="identity" class="muted">Checking signed-in session…</p>
+    <a class="nav secondary" href="inventory.html">Back to inventory management</a>
+    <button id="refresh" disabled>Refresh overview</button>
+    <div id="message" class="message"></div>
+  </div>
+  <div id="dashboard" hidden>
+    <div class="card">
+      <h2>Pharmacy snapshot</h2>
+      <p class="muted">Stock value is an estimate using current selling prices, not purchase cost, profit, or an accounting valuation. Expired stock and quarantined returns are excluded from available units.</p>
+      <div id="metrics" class="grid"></div>
+    </div>
+    <div class="card">
+      <h2>Stock requiring attention</h2>
+      <div id="attention"></div>
+    </div>
+    <div class="card">
+      <h2>Batch expiry exposure</h2>
+      <div id="expiry"></div>
+    </div>
+    <div class="card">
+      <h2>Recent stock movement activity</h2>
+      <div id="movements"></div>
+    </div>
+  </div>
+</div>
+<script>
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_ANON_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+const el=id=>document.getElementById(id);
+let pharmacyId=null;
+let loadVersion=0;
+function node(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
+function table(headers,rows){
+ if(!rows.length)return node("p","No records to display.","muted");
+ const wrap=node("div",undefined,"table-wrap"),t=node("table"),thead=node("thead"),hr=node("tr");
+ headers.forEach(h=>hr.appendChild(node("th",h)));thead.appendChild(hr);t.appendChild(thead);
+ const body=node("tbody");rows.forEach(row=>{const tr=node("tr");row.forEach(v=>tr.appendChild(node("td",v===null||v===undefined?"—":String(v))));body.appendChild(tr);});t.appendChild(body);wrap.appendChild(t);return wrap;
+}
+function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
+function plusDays(key,n){const p=key.split("-").map(Number),d=new Date(p[0],p[1]-1,p[2]+n);return dateKey(d);}
+function money(n){return new Intl.NumberFormat("en-UG",{style:"currency",currency:"UGX",maximumFractionDigits:0}).format(n);}
+function metric(label,value,detail){const d=node("div",undefined,"metric");d.appendChild(node("span",label,"muted"));d.appendChild(node("strong",value));if(detail)d.appendChild(node("p",detail,"muted"));return d;}
+async function initialise(){
+ const {data:s,error:se}=await client.auth.getSession(),session=s&&s.session;
+ if(se||!session){el("identity").textContent="No active sign-in. Sign in through the main pharmacist portal, then open this page in the same browser.";return;}
+ const {data:u,error:ue}=await client.auth.getUser();
+ if(ue||!u.user){el("identity").textContent="Unable to verify your signed-in account. Please sign in again.";return;}
+ const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();
+ if(me||!m){el("identity").textContent="No pharmacy staff membership was found.";return;}
+ if(!["owner","pharmacist"].includes(m.role)){el("identity").textContent="Access restricted. This overview is available to pharmacy owners and pharmacists; dispenser accounts remain read-only on the inventory page.";return;}
+ pharmacyId=m.pharmacy_id;
+ const {data:p,error:pe}=await client.from("pharmacies").select("name,district").eq("id",pharmacyId).maybeSingle();
+ if(pe||!p){el("identity").textContent="Could not load the assigned pharmacy.";return;}
+ el("identity").textContent="Signed in as: "+u.user.email+" · "+p.name+" · Role: "+m.role+" · "+p.district;
+ el("dashboard").hidden=false;el("refresh").disabled=false;
+ await refresh();
+}
+async function refresh(){
+ const version=++loadVersion;
+ el("message").textContent="Loading pharmacy overview…";
+ const {data:inv,error:ie}=await client.from("pharmacy_inventory").select("id,medicine_id,selling_price,reorder_level,is_active").eq("pharmacy_id",pharmacyId);
+ if(version!==loadVersion)return;if(ie){el("message").textContent="Inventory read failed: "+ie.message;return;}
+ const inventory=inv||[], invIds=inventory.map(x=>x.id), medIds=[...new Set(inventory.map(x=>x.medicine_id))];
+ let meds=[],batches=[];
+ if(medIds.length){const r=await client.from("medicines").select("id,generic_name,brand_name,strength,dosage_form").in("id",medIds);if(version!==loadVersion)return;if(r.error){el("message").textContent="Medicine catalogue read failed: "+r.error.message;return;}meds=r.data||[];}
+ if(invIds.length){const r=await client.from("inventory_batches").select("id,inventory_id,batch_number,expiry_date,quantity_on_hand").in("inventory_id",invIds);if(version!==loadVersion)return;if(r.error){el("message").textContent="Batch read failed: "+r.error.message;return;}batches=r.data||[];}
+ const nameById=new Map(meds.map(m=>[m.id,[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ")]));
+ const invById=new Map(inventory.map(i=>[i.id,i]));
+ const today=dateKey(new Date()),soon=plusDays(today,30),upcoming=plusDays(today,90);
+ const usable=batches.filter(b=>b.expiry_date&&b.expiry_date>=today&&b.quantity_on_hand>0);
+ const totals=new Map();usable.forEach(b=>totals.set(b.inventory_id,(totals.get(b.inventory_id)||0)+b.quantity_on_hand));
+ let availableUnits=0,pricedValue=0,unpricedUnits=0,low=[],out=[],inactive=[],expired=[],soonRows=[],upcomingRows=[];
+ inventory.forEach(i=>{
+  const units=totals.get(i.id)||0;availableUnits+=units;
+  if(i.is_active){if(units===0)out.push(i);else if(units<=i.reorder_level)low.push(i);}
+  else inactive.push(i);
+  if(i.selling_price===null||i.selling_price===undefined)unpricedUnits+=units;else pricedValue+=units*Number(i.selling_price);
+ });
+ batches.filter(b=>b.quantity_on_hand>0).forEach(b=>{
+  const i=invById.get(b.inventory_id),name=i?(nameById.get(i.medicine_id)||"Medicine"):"Medicine";
+  const item={name,batch:b.batch_number,qty:b.quantity_on_hand,expiry:b.expiry_date};
+  if(!b.expiry_date||b.expiry_date<today)expired.push(item);
+  else if(b.expiry_date<=soon)soonRows.push(item);
+  else if(b.expiry_date<=upcoming)upcomingRows.push(item);
+ });
+ const metrics=el("metrics");metrics.replaceChildren();
+ metrics.append(metric("Available units",String(availableUnits),"Excludes expired batches and quarantined returns"));
+ metrics.append(metric("Estimated retail value",money(pricedValue),unpricedUnits?unpricedUnits+" units have no selling price recorded":"Based on current selling prices"));
+ metrics.append(metric("Low-stock medicines",String(low.length),"At or below their reorder threshold"));
+ metrics.append(metric("Out-of-stock medicines",String(out.length),"Active inventory with no usable units"));
+ metrics.append(metric("Expiry attention",String(expired.length+soonRows.length+upcomingRows.length),"Batches with expired or near-term dates"));
+ metrics.append(metric("Active inventory records",String(inventory.filter(i=>i.is_active).length),inactive.length+" inactive record(s)"));
+ const attentionRows=[];
+ low.forEach(i=>attentionRows.push([nameById.get(i.medicine_id)||"Medicine","LOW STOCK",totals.get(i.id)||0,i.reorder_level]));
+ out.forEach(i=>attentionRows.push([nameById.get(i.medicine_id)||"Medicine","OUT OF STOCK",0,i.reorder_level]));
+ inactive.forEach(i=>attentionRows.push([nameById.get(i.medicine_id)||"Medicine","INACTIVE",totals.get(i.id)||0,i.reorder_level]));
+ el("attention").replaceChildren(table(["Medicine","Status","Available units","Reorder at"],attentionRows));
+ const expiryRows=[];
+ expired.forEach(x=>expiryRows.push([x.name,x.batch,x.qty,x.expiry,"EXPIRED / DATE MISSING"]));
+ soonRows.forEach(x=>expiryRows.push([x.name,x.batch,x.qty,x.expiry,"WITHIN 30 DAYS"]));
+ upcomingRows.forEach(x=>expiryRows.push([x.name,x.batch,x.qty,x.expiry,"31–90 DAYS"]));
+ el("expiry").replaceChildren(table(["Medicine","Batch","Units","Expiry date","Warning"],expiryRows));
+ const {data:mov,error:moveError}=invIds.length?await client.from("inventory_movements").select("created_at,movement_type,quantity_change,reason,batch_id").in("inventory_id",invIds).order("created_at",{ascending:false}).limit(15):{data:[],error:null};
+ if(version!==loadVersion)return;
+ if(moveError){el("movements").textContent="Movement history could not be loaded: "+moveError.message;}
+ else el("movements").replaceChildren(table(["When","Movement","Change","Reason","Batch"],(mov||[]).map(x=>[new Date(x.created_at).toLocaleString(),x.movement_type,(x.quantity_change>0?"+":"")+x.quantity_change,x.reason,x.batch_id])));
+ el("message").textContent="Overview refreshed. Read-only data for this assigned staging pharmacy.";
+}
+el("refresh").addEventListener("click",refresh);
+client.auth.onAuthStateChange((_event,session)=>{if(!session){el("dashboard").hidden=true;el("identity").textContent="Signed out. Sign in through the main pharmacist portal.";el("refresh").disabled=true;}});
+initialise();
+</script>
+</body>
+</html>
