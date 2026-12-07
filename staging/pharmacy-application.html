@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEJU Health | Pharmacy Application</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; background: #f3f6f8; color: #172b3a; font-family: Arial, sans-serif; }
+    main { max-width: 760px; margin: 24px auto; }
+    .card { background: #fff; padding: 22px; border-radius: 12px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    h1 { color: #087b70; font-size: 25px; margin-top: 0; }
+    h2 { font-size: 19px; }
+    label { display: block; font-weight: 600; margin: 13px 0 5px; }
+    input { width: 100%; padding: 12px; border: 1px solid #ccd5dc; border-radius: 7px; font-size: 16px; }
+    button { width: 100%; padding: 13px; margin-top: 12px; border: 0; border-radius: 7px; background: #087b70; color: white; font-size: 15px; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #526574; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .status { display: inline-block; background: #edf2f5; border-radius: 14px; padding: 6px 10px; font-size: 12px; }
+    .warning { background: #fff4df; color: #8a4b08; }
+    .muted { color: #60717e; font-size: 14px; line-height: 1.5; }
+    .message { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+    .application { border: 1px solid #e1e7eb; border-radius: 8px; padding: 14px; margin: 12px 0; }
+    .hidden { display: none; }
+    a { color: #087b70; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>SEJU Health</h1>
+    <p>Pharmacy partner application</p>
+    <p class="status warning">STAGING DEMONSTRATION · NOT A LIVE PARTNER REGISTRATION SERVICE</p>
+    <p class="muted">Use synthetic test details only. Do not submit real pharmacy licences, personal documents or confidential information in this staging demonstration. Submitting an application does not create a pharmacy partner or make a pharmacy verified.</p>
+  </section>
+
+  <section class="card" id="loginPanel">
+    <h2>Applicant sign in</h2>
+    <p class="muted">Sign in with the separate synthetic applicant account created for this staging test.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" placeholder="Applicant email">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+    <button id="loginButton">Sign in</button>
+    <div class="message" id="loginMessage" role="status"></div>
+  </section>
+
+  <section class="card hidden" id="applicationPanel">
+    <h2>Submit a pharmacy application</h2>
+    <p id="signedInAs" class="muted"></p>
+    <p class="muted">All fields below are demonstration data. Applications begin as submitted and must be reviewed by an authorised SEJU Health platform reviewer.</p>
+    <form id="applicationForm">
+      <label for="pharmacyName">Pharmacy name</label>
+      <input id="pharmacyName" maxlength="200" required placeholder="Example: SEJU SYNTHETIC TEST PHARMACY">
+      <label for="licenseNumber">Licence number</label>
+      <input id="licenseNumber" maxlength="100" required placeholder="Example: SEJU-ONBOARDING-DEMO-001">
+      <label for="district">District</label>
+      <input id="district" maxlength="100" required placeholder="Example: Kampala">
+      <label for="address">Address (optional)</label>
+      <input id="address" maxlength="500" placeholder="Synthetic test address only">
+      <label for="whatsappPhone">WhatsApp phone (optional)</label>
+      <input id="whatsappPhone" maxlength="30" placeholder="Synthetic test contact only">
+      <button id="submitButton" type="submit">Submit staging application</button>
+    </form>
+    <div class="message" id="applicationMessage" role="status"></div>
+    <button class="secondary" id="refreshButton" type="button">Refresh my applications</button>
+    <h2>My applications</h2>
+    <div id="applicationList"></div>
+    <button class="secondary" id="logoutButton" type="button">Sign out</button>
+  </section>
+</main>
+<script>
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  // Public publishable key. Database permissions and RPC checks protect access.
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  const loginPanel = document.getElementById("loginPanel");
+  const applicationPanel = document.getElementById("applicationPanel");
+  const loginMessage = document.getElementById("loginMessage");
+  const applicationMessage = document.getElementById("applicationMessage");
+  const applicationList = document.getElementById("applicationList");
+  let currentUserId = null;
+
+  function message(target, value) { target.textContent = value || ""; }
+
+  function showLogin() {
+    currentUserId = null;
+    applicationPanel.classList.add("hidden");
+    loginPanel.classList.remove("hidden");
+    applicationList.replaceChildren();
+  }
+
+  async function showApplicationPanel(session) {
+    currentUserId = session.user.id;
+    loginPanel.classList.add("hidden");
+    applicationPanel.classList.remove("hidden");
+    document.getElementById("signedInAs").textContent = "Signed in as: " + session.user.email;
+    message(loginMessage, "");
+    await loadApplications();
+  }
+
+  async function login() {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    if (!email || !password) {
+      message(loginMessage, "Enter your applicant email and password.");
+      return;
+    }
+    const button = document.getElementById("loginButton");
+    button.disabled = true;
+    message(loginMessage, "Signing in...");
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    button.disabled = false;
+    if (error) message(loginMessage, "Sign-in failed: " + error.message);
+  }
+
+  async function loadApplications() {
+    if (!currentUserId) return;
+    applicationList.replaceChildren();
+    message(applicationMessage, "Loading your applications...");
+    const { data, error } = await client
+      .from("pharmacy_onboarding_applications")
+      .select("id, pharmacy_name, license_number, district, status, submitted_at, updated_at")
+      .eq("applicant_user_id", currentUserId)
+      .order("submitted_at", { ascending: false });
+
+    if (error) {
+      message(applicationMessage, "Could not load applications: " + error.message);
+      return;
+    }
+    message(applicationMessage, data.length + " application(s) found.");
+    if (!data.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "You have not submitted an application yet.";
+      applicationList.appendChild(empty);
+      return;
+    }
+
+    data.forEach(item => {
+      const card = document.createElement("div");
+      card.className = "application";
+      const heading = document.createElement("h3");
+      heading.textContent = item.pharmacy_name;
+      const status = document.createElement("span");
+      status.className = "status";
+      status.textContent = item.status.replaceAll("_", " ");
+      const details = document.createElement("p");
+      details.className = "muted";
+      details.textContent = "Licence: " + item.license_number + " · District: " + item.district;
+      const submitted = document.createElement("p");
+      submitted.className = "muted";
+      submitted.textContent = "Submitted: " + new Date(item.submitted_at).toLocaleString();
+      card.append(heading, status, details, submitted);
+      applicationList.appendChild(card);
+    });
+  }
+
+  async function submitApplication(event) {
+    event.preventDefault();
+    if (!currentUserId) {
+      message(applicationMessage, "Sign in before submitting an application.");
+      return;
+    }
+    const button = document.getElementById("submitButton");
+    button.disabled = true;
+    message(applicationMessage, "Submitting your application...");
+    const { data, error } = await client.rpc("submit_pharmacy_onboarding_application", {
+      p_pharmacy_name: document.getElementById("pharmacyName").value.trim(),
+      p_license_number: document.getElementById("licenseNumber").value.trim(),
+      p_district: document.getElementById("district").value.trim(),
+      p_address: document.getElementById("address").value.trim() || null,
+      p_whatsapp_phone: document.getElementById("whatsappPhone").value.trim() || null
+    });
+    button.disabled = false;
+    if (error) {
+      message(applicationMessage, "Application was not submitted: " + error.message);
+      return;
+    }
+    message(applicationMessage, "Application submitted successfully. Reference: " + data + ". Status: submitted. This does not create or verify a pharmacy.");
+    document.getElementById("applicationForm").reset();
+    await loadApplications();
+  }
+
+  document.getElementById("loginButton").addEventListener("click", login);
+  document.getElementById("applicationForm").addEventListener("submit", submitApplication);
+  document.getElementById("refreshButton").addEventListener("click", loadApplications);
+  document.getElementById("logoutButton").addEventListener("click", async () => {
+    await client.auth.signOut();
+    showLogin();
+  });
+
+  client.auth.onAuthStateChange((_event, session) => {
+    if (session) showApplicationPanel(session);
+    else showLogin();
+  });
+</script>
+</body>
+</html>
