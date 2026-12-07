@@ -22,6 +22,7 @@
     .hidden{display:none}.record{border:1px solid #e1e7eb;padding:13px;border-radius:8px;margin:10px 0}
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}
     .table-wrap{overflow-x:auto}.pill{font-size:12px;background:#edf2f5;border-radius:12px;padding:4px 7px}
+    .notice{background:#eef5f7;border-left:4px solid #087b70;padding:11px;border-radius:6px;font-size:13px;color:#405563}
   </style>
 </head>
 <body>
@@ -63,6 +64,22 @@
       <div id="inventoryList"><p class="muted">Loading…</p></div>
     </div>
 
+    <div class="card" id="adjustmentCard">
+      <h2>Adjust an existing batch</h2>
+      <p class="notice">For authorised pharmacists and owners. Enter a positive number to increase stock or a negative number to decrease it. Each correction is recorded in the stock movement history. Damaged, expired and returned stock will receive dedicated workflows in a later stage.</p>
+      <form id="adjustForm">
+        <label for="adjustBatch">Batch to adjust</label>
+        <select id="adjustBatch" required></select>
+        <div class="grid">
+          <div><label for="quantityChange">Quantity change (+ or −)</label><input id="quantityChange" type="number" step="1" placeholder="e.g. -2" required></div>
+        </div>
+        <label for="adjustReason">Reason / reference</label>
+        <input id="adjustReason" maxlength="500" placeholder="e.g. Physical stock count correction" required>
+        <button id="adjustButton" type="submit">Record stock adjustment</button>
+      </form>
+      <div id="adjustMessage" class="message"></div>
+    </div>
+
     <div class="card">
       <h2>Recent stock movements</h2>
       <div id="movementList"><p class="muted">Loading…</p></div>
@@ -77,6 +94,7 @@
   let pharmacyId = null;
   let staffRole = null;
   let medicineRows = [];
+  let batchRows = [];
 
   function message(id, text, good=false) {
     el(id).textContent = text;
@@ -133,6 +151,7 @@
       return;
     }
     el("identity").textContent = "Signed in as: " + userData.user.email + " · " + pharmacy.name + " · Role: " + staffRole;
+    el("adjustmentCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
     el("app").classList.remove("hidden");
     el("refresh").disabled = false;
     el("logout").disabled = false;
@@ -169,7 +188,7 @@
       .select("id, medicine_id, selling_price, reorder_level, is_active, updated_at")
       .eq("pharmacy_id", pharmacyId).order("updated_at", {ascending:false});
     if (error) { el("inventoryList").textContent="Inventory could not be loaded: "+error.message; return; }
-    if (!inventory || !inventory.length) { el("inventoryList").innerHTML='<p class="muted">No inventory records yet. Use the form above to add clearly synthetic staging stock.</p>'; return; }
+    if (!inventory || !inventory.length) { batchRows=[]; populateBatchOptions(); el("inventoryList").innerHTML='<p class="muted">No inventory records yet. Use the form above to add clearly synthetic staging stock.</p>'; return; }
     const ids=inventory.map(x=>x.medicine_id);
     const { data: meds, error: medError }=await client.from("medicines")
       .select("id,generic_name,brand_name,strength,dosage_form").in("id",ids);
@@ -177,9 +196,12 @@
     const names=new Map((meds||[]).map(m=>[m.id,[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ")]));
     const inventoryIds=inventory.map(x=>x.id);
     const { data: batches, error: batchError }=await client.from("inventory_batches")
-      .select("inventory_id,batch_number,expiry_date,quantity_on_hand").in("inventory_id",inventoryIds)
+      .select("id,inventory_id,batch_number,expiry_date,quantity_on_hand").in("inventory_id",inventoryIds)
       .order("expiry_date",{ascending:true});
     if (batchError) { el("inventoryList").textContent="Batch details unavailable: "+batchError.message; return; }
+    const medicineNames=new Map((meds||[]).map(m=>[m.id,[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ")]));
+    batchRows=(batches||[]).map(b=>({ ...b, medicine_name: medicineNames.get(inventory.find(i=>i.id===b.inventory_id)?.medicine_id)||"Medicine" }));
+    populateBatchOptions();
     const totals=new Map();
     (batches||[]).forEach(b=>totals.set(b.inventory_id,(totals.get(b.inventory_id)||0)+b.quantity_on_hand));
     const records=inventory.map(i=>[
@@ -192,6 +214,23 @@
     ]);
     const node=makeTable(["Medicine","Price","Reorder at","Total units","Batches","Status"],records);
     el("inventoryList").replaceChildren(node);
+  }
+
+  function populateBatchOptions() {
+    const select=el("adjustBatch");
+    if (!select) return;
+    const previous=select.value;
+    select.replaceChildren();
+    const placeholder=document.createElement("option");
+    placeholder.value=""; placeholder.textContent=batchRows.length?"Choose a batch":"No batches available";
+    select.appendChild(placeholder);
+    batchRows.forEach(b=>{
+      const option=document.createElement("option");
+      option.value=b.id;
+      option.textContent=b.medicine_name+" | "+b.batch_number+" | "+b.quantity_on_hand+" units | exp "+b.expiry_date;
+      select.appendChild(option);
+    });
+    if (batchRows.some(b=>b.id===previous)) select.value=previous;
   }
 
   async function loadMovements() {
@@ -253,6 +292,42 @@
     el("stockForm").reset();
     el("price").value="4500"; el("reorder").value="5"; el("quantity").value="10";
     el("reason").value="Synthetic staging inventory test";
+    await refreshAll();
+  });
+
+  el("adjustForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!pharmacyId || !["owner","pharmacist"].includes(staffRole)) return;
+    const batchId=el("adjustBatch").value;
+    const quantityChange=Number(el("quantityChange").value);
+    const reason=el("adjustReason").value.trim();
+    if (!batchId || !Number.isInteger(quantityChange) || quantityChange===0 || reason.length<3) {
+      message("adjustMessage","Choose a batch, enter a non-zero whole-number change, and provide a reason of at least 3 characters.");
+      return;
+    }
+    const selected=batchRows.find(b=>b.id===batchId);
+    if (!selected) { message("adjustMessage","That batch is no longer available. Refresh inventory and try again."); return; }
+    if (selected.quantity_on_hand+quantityChange<0) {
+      message("adjustMessage","This adjustment would make the batch stock negative. Check the physical count and try again."); return;
+    }
+    const direction=quantityChange>0?"increase":"decrease";
+    if (!window.confirm("STAGING TEST ONLY: "+direction+" batch "+selected.batch_number+" by "+Math.abs(quantityChange)+" units? The reason will be recorded in the audit history. No customer order or production stock will be changed.")) return;
+    const button=el("adjustButton");
+    button.disabled=true; button.textContent="Recording…";
+    message("adjustMessage","Recording the batch adjustment…");
+    const { error }=await client.rpc("adjust_inventory_batch",{
+      p_pharmacy_id:pharmacyId,
+      p_batch_id:batchId,
+      p_quantity_change:quantityChange,
+      p_reason:reason
+    });
+    button.disabled=false; button.textContent="Record stock adjustment";
+    if (error) {
+      message("adjustMessage","The adjustment was not recorded: "+error.message+" Please refresh inventory before retrying.");
+      await refreshAll(); return;
+    }
+    message("adjustMessage","Success: batch "+selected.batch_number+" was adjusted by "+(quantityChange>0?"+":"")+quantityChange+" units.",true);
+    el("adjustForm").reset();
     await refreshAll();
   });
 
