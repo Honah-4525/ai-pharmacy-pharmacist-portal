@@ -254,19 +254,94 @@
 
   async function loadMedicines() {
     const { data, error } = await client.from("medicines")
-      .select("id, generic_name, brand_name, strength, dosage_form, category")
+      .select("id, generic_name, brand_name, strength, dosage_form, category, requires_prescription, created_at")
       .order("generic_name", { ascending: true });
     if (error) { message("topMessage", "Could not load medicine catalogue: " + error.message); return; }
-    medicineRows = data || [];
+
+    const { data: linkedInventory, error: inventoryLinkError } = await client.from("pharmacy_inventory")
+      .select("medicine_id")
+      .eq("pharmacy_id", pharmacyId);
+    const currentMedicineIds = new Set((linkedInventory || []).map(row => row.medicine_id));
+    const canCheckCurrentInventory = !inventoryLinkError;
+
+    const normalize = value => String(value == null ? "" : value).trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const catalogueKey = medicine => JSON.stringify([
+      normalize(medicine.generic_name),
+      normalize(medicine.brand_name),
+      normalize(medicine.strength),
+      normalize(medicine.dosage_form),
+      normalize(medicine.category),
+      medicine.requires_prescription === true
+    ]);
+
+    const groups = new Map();
+    (data || []).forEach(medicine => {
+      const key = catalogueKey(medicine);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(medicine);
+    });
+
+    const selectableRows = [];
+    let duplicateGroups = 0;
+    groups.forEach(group => {
+      const ordered = group.slice().sort((a, b) =>
+        String(a.created_at || "").localeCompare(String(b.created_at || "")) ||
+        String(a.id).localeCompare(String(b.id))
+      );
+      if (ordered.length === 1) {
+        selectableRows.push(ordered[0]);
+        return;
+      }
+
+      duplicateGroups++;
+      if (!canCheckCurrentInventory) {
+        ordered.forEach(medicine => selectableRows.push({
+          ...medicine,
+          selectorNote: " · duplicate check unavailable; choose by catalogue ID"
+        }));
+        return;
+      }
+
+      const alreadyLinkedHere = ordered.filter(medicine => currentMedicineIds.has(medicine.id));
+      if (alreadyLinkedHere.length === 1) {
+        selectableRows.push({
+          ...alreadyLinkedHere[0],
+          duplicateCount: ordered.length - 1
+        });
+      } else if (alreadyLinkedHere.length > 1) {
+        // Do not hide a medicine ID that already has its own inventory record at this pharmacy.
+        alreadyLinkedHere.forEach(medicine => selectableRows.push({
+          ...medicine,
+          selectorNote: " · same details; separate existing inventory record"
+        }));
+      } else {
+        // No record is linked to this pharmacy: use the earliest catalogue record consistently.
+        selectableRows.push({
+          ...ordered[0],
+          duplicateCount: ordered.length - 1
+        });
+      }
+    });
+
+    medicineRows = selectableRows;
     const select = el("medicine");
     select.replaceChildren();
     medicineRows.forEach(m => {
       const option=document.createElement("option");
       option.value=m.id;
       const title=[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ");
-      option.textContent=title+" · "+m.id.slice(0,8);
+      const duplicateNote = m.duplicateCount
+        ? " · " + m.duplicateCount + " identical duplicate(s) grouped"
+        : "";
+      option.textContent=title+" · "+m.id.slice(0,8)+(m.selectorNote || duplicateNote);
       select.appendChild(option);
     });
+
+    if (inventoryLinkError) {
+      message("topMessage", "Medicine catalogue loaded, but existing pharmacy links could not be checked. Duplicate entries remain separately selectable to protect existing inventory relationships.");
+    } else if (duplicateGroups > 0) {
+      message("topMessage", "Catalogue notice: " + duplicateGroups + " exact duplicate medicine group(s) found. Where this pharmacy has no existing link, only the earliest catalogue record is offered. Existing medicine records, inventory and order history were not changed.", true);
+    }
     if (!medicineRows.length) message("topMessage", "No medicines are available in the staging catalogue.");
   }
 
