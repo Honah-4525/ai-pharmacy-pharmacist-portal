@@ -28,6 +28,7 @@ button,.nav{display:inline-block;box-sizing:border-box;padding:12px 15px;margin:
     <p id="identity" class="muted">Checking signed-in session…</p>
     <a class="nav secondary" href="inventory.html">Back to inventory management</a>
     <button id="refresh" disabled>Refresh overview</button>
+    <button id="export" class="secondary" disabled>Export inventory CSV</button>
     <div id="message" class="message"></div>
   </div>
   <div id="dashboard" hidden>
@@ -57,6 +58,7 @@ const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
 const el=id=>document.getElementById(id);
 let pharmacyId=null;
 let loadVersion=0;
+let exportData=null;
 function node(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
 function table(headers,rows){
  if(!rows.length)return node("p","No records to display.","muted");
@@ -85,6 +87,7 @@ async function initialise(){
 }
 async function refresh(){
  const version=++loadVersion;
+ exportData=null;el("export").disabled=true;
  el("message").textContent="Loading pharmacy overview…";
  const {data:inv,error:ie}=await client.from("pharmacy_inventory").select("id,medicine_id,selling_price,reorder_level,is_active").eq("pharmacy_id",pharmacyId);
  if(version!==loadVersion)return;if(ie){el("message").textContent="Inventory read failed: "+ie.message;return;}
@@ -132,9 +135,30 @@ async function refresh(){
  if(version!==loadVersion)return;
  if(moveError){el("movements").textContent="Movement history could not be loaded: "+moveError.message;}
  else el("movements").replaceChildren(table(["When","Movement","Change","Reason","Batch"],(mov||[]).map(x=>[new Date(x.created_at).toLocaleString(),x.movement_type,(x.quantity_change>0?"+":"")+x.quantity_change,x.reason,x.batch_id])));
- el("message").textContent="Overview refreshed. Read-only data for this assigned staging pharmacy.";
+ exportData={inventory,meds,batches,movements:moveError?[]:(mov||[]),today};
+ el("export").disabled=false;
+ el("message").textContent=moveError?"Overview refreshed, but movement history could not be included in the export: "+moveError.message:"Overview refreshed. Read-only data for this assigned staging pharmacy.";
+}
+function csvField(value){const s=value===null||value===undefined?"":String(value);return '"'+s.replace(/"/g,'""')+'"';}
+function exportCsv(){
+ if(!exportData){el("message").textContent="Refresh the overview before exporting.";return;}
+ const {inventory,meds,batches,movements,today}=exportData;
+ const medById=new Map(meds.map(m=>[m.id,m]));
+ const invById=new Map(inventory.map(i=>[i.id,i]));
+ const headers=["Record type","Medicine","Brand","Strength","Dosage form","Selling price UGX","Reorder level","Active","Batch number","Expiry date","Batch quantity","Movement date","Movement type","Quantity change","Reason"];
+ const rows=[headers];
+ inventory.forEach(i=>{const m=medById.get(i.medicine_id)||{};rows.push(["INVENTORY",m.generic_name||"",m.brand_name||"",m.strength||"",m.dosage_form||"",i.selling_price??"",i.reorder_level,i.is_active?"Yes":"No","","","","","","",""]);});
+ batches.forEach(b=>{const i=invById.get(b.inventory_id),m=i?medById.get(i.medicine_id)||{}:{};rows.push(["BATCH",m.generic_name||"",m.brand_name||"",m.strength||"",m.dosage_form||"",i?.selling_price??"",i?.reorder_level??"",i?.is_active?"Yes":"No",b.batch_number,b.expiry_date,b.quantity_on_hand,"","","",""]);});
+ movements.forEach(m=>{const b=batches.find(x=>x.id===m.batch_id),i=b?invById.get(b.inventory_id):null,med=i?medById.get(i.medicine_id)||{}:{};rows.push(["MOVEMENT",med.generic_name||"",med.brand_name||"",med.strength||"",med.dosage_form||"",i?.selling_price??"",i?.reorder_level??"",i?.is_active?"Yes":"No",b?.batch_number||"",b?.expiry_date||"",b?.quantity_on_hand??"",m.created_at,m.movement_type,m.quantity_change,m.reason]);});
+ const csv="\uFEFF"+rows.map(row=>row.map(csvField).join(",")).join("\r\n");
+ const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="seju-staging-inventory-"+today+".csv";
+ document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+ el("message").textContent="CSV export prepared. It contains inventory records, batches and the latest 15 stock movements. STAGING DATA ONLY.";
 }
 el("refresh").addEventListener("click",refresh);
+el("export").addEventListener("click",exportCsv);
 client.auth.onAuthStateChange((_event,session)=>{if(!session){el("dashboard").hidden=true;el("identity").textContent="Signed out. Sign in through the main pharmacist portal.";el("refresh").disabled=true;}});
 initialise();
 </script>
