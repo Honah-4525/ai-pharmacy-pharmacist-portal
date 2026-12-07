@@ -216,6 +216,7 @@
     el("identity").textContent = "Signed in as: " + userData.user.email + " · " + pharmacy.name + " · Role: " + staffRole;
     el("adjustmentCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
     el("conditionCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
+    el("inspectionCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
     el("app").classList.remove("hidden");
     el("refresh").disabled = false;
     el("logout").disabled = false;
