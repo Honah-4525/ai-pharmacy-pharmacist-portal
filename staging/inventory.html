@@ -232,21 +232,21 @@
       message("formMessage","Expiry date cannot be in the past."); return;
     }
     if (!window.confirm("STAGING TEST ONLY: save this synthetic price and receive "+quantity+" units into the selected pharmacy batch? No real stock or customer order will be changed.")) return;
-    button.disabled=true; button.textContent="Saving…"; message("formMessage","Saving inventory details…");
-    const { error: priceError }=await client.rpc("set_pharmacy_inventory_details",{
-      p_pharmacy_id:pharmacyId,p_medicine_id:medicineId,p_selling_price:price,p_reorder_level:reorder
-    });
-    if (priceError) {
-      button.disabled=false; button.textContent="Save price and receive stock";
-      message("formMessage","Price/inventory setup failed: "+priceError.message); return;
-    }
-    const { error: receiveError }=await client.rpc("receive_inventory_stock",{
-      p_pharmacy_id:pharmacyId,p_medicine_id:medicineId,p_batch_number:batch,
-      p_expiry_date:expiry,p_quantity:quantity,p_reason:reason
+    button.disabled=true; button.textContent="Saving…";
+    message("formMessage","Saving price settings and stock receipt in one database transaction…");
+    const { error: transactionError }=await client.rpc("receive_inventory_stock_with_details",{
+      p_pharmacy_id:pharmacyId,
+      p_medicine_id:medicineId,
+      p_selling_price:price,
+      p_reorder_level:reorder,
+      p_batch_number:batch,
+      p_expiry_date:expiry,
+      p_quantity:quantity,
+      p_reason:reason
     });
     button.disabled=false; button.textContent="Save price and receive stock";
-    if (receiveError) {
-      message("formMessage","The price and reorder settings were saved, but stock receiving failed: "+receiveError.message+"\nNo claim is made that stock was received. Refresh inventory to inspect the saved settings.");
+    if (transactionError) {
+      message("formMessage","The inventory transaction failed and was rolled back: "+transactionError.message+"\\nPlease refresh inventory before trying again.");
       await refreshAll(); return;
     }
     message("formMessage","Success: synthetic stock receipt recorded. "+quantity+" units were added to batch "+batch+".",true);
