@@ -87,6 +87,7 @@ async function initialise(){
 }
 async function refresh(){
  const version=++loadVersion;
+ exportData=null;el("export").disabled=true;
  el("message").textContent="Loading pharmacy overview…";
  const {data:inv,error:ie}=await client.from("pharmacy_inventory").select("id,medicine_id,selling_price,reorder_level,is_active").eq("pharmacy_id",pharmacyId);
  if(version!==loadVersion)return;if(ie){el("message").textContent="Inventory read failed: "+ie.message;return;}
@@ -149,7 +150,7 @@ function exportCsv(){
  inventory.forEach(i=>{const m=medById.get(i.medicine_id)||{};rows.push(["INVENTORY",m.generic_name||"",m.brand_name||"",m.strength||"",m.dosage_form||"",i.selling_price??"",i.reorder_level,i.is_active?"Yes":"No","","","","","","",""]);});
  batches.forEach(b=>{const i=invById.get(b.inventory_id),m=i?medById.get(i.medicine_id)||{}:{};rows.push(["BATCH",m.generic_name||"",m.brand_name||"",m.strength||"",m.dosage_form||"",i?.selling_price??"",i?.reorder_level??"",i?.is_active?"Yes":"No",b.batch_number,b.expiry_date,b.quantity_on_hand,"","","",""]);});
  movements.forEach(m=>{const b=batches.find(x=>x.id===m.batch_id),i=b?invById.get(b.inventory_id):null,med=i?medById.get(i.medicine_id)||{}:{};rows.push(["MOVEMENT",med.generic_name||"",med.brand_name||"",med.strength||"",med.dosage_form||"",i?.selling_price??"",i?.reorder_level??"",i?.is_active?"Yes":"No",b?.batch_number||"",b?.expiry_date||"",b?.quantity_on_hand??"",m.created_at,m.movement_type,m.quantity_change,m.reason]);});
- const csv="\\uFEFF"+rows.map(row=>row.map(csvField).join(",")).join("\\r\\n");
+ const csv="\uFEFF"+rows.map(row=>row.map(csvField).join(",")).join("\r\n");
  const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
  const url=URL.createObjectURL(blob),a=document.createElement("a");
  a.href=url;a.download="seju-staging-inventory-"+today+".csv";
