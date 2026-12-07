@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEJU Health | Pharmacy Verification Review</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; background: #f3f6f8; color: #172b3a; font-family: Arial, sans-serif; }
+    main { max-width: 900px; margin: 24px auto; }
+    .card { background: #fff; padding: 21px; border-radius: 12px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    h1 { color: #087b70; font-size: 25px; margin-top: 0; }
+    h2 { font-size: 19px; }
+    h3 { font-size: 17px; margin-bottom: 8px; }
+    label { display: block; font-weight: 600; margin: 12px 0 5px; }
+    input, textarea, select { width: 100%; padding: 12px; border: 1px solid #ccd5dc; border-radius: 7px; font-size: 15px; font-family: inherit; }
+    textarea { min-height: 82px; resize: vertical; }
+    button { width: 100%; padding: 12px; margin-top: 9px; border: 0; border-radius: 7px; background: #087b70; color: white; font-size: 14px; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #526574; }
+    button.warning { background: #8a5a13; }
+    button.danger { background: #a83232; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .status { display: inline-block; background: #edf2f5; border-radius: 14px; padding: 6px 10px; font-size: 12px; }
+    .warning-note { background: #fff4df; color: #8a4b08; padding: 12px; border-radius: 8px; line-height: 1.5; }
+    .muted { color: #60717e; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .message { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+    .application { border: 1px solid #e1e7eb; border-radius: 9px; padding: 15px; margin: 13px 0; }
+    .history { background: #f3f6f8; border-radius: 7px; padding: 11px; margin-top: 12px; }
+    .hidden { display: none; }
+    .actions { border-top: 1px solid #e1e7eb; margin-top: 14px; padding-top: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    a { color: #087b70; }
+    @media (min-width: 650px) { .grid { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>SEJU Health</h1>
+    <p>Pharmacy partner verification review</p>
+    <p class="status warning-note">STAGING DEMONSTRATION · PLATFORM REVIEWER ACCESS ONLY</p>
+    <p class="muted">Synthetic applications only. This page does not independently verify licence authenticity. A real deployment requires an authorised human reviewer to check the original licensing evidence through the appropriate official process. Do not enter real personal or confidential documents here.</p>
+    <p class="muted"><a href="index.html">Return to staging portal</a> · <a href="pharmacy-application.html">Applicant demonstration</a></p>
+  </section>
+
+  <section class="card" id="loginPanel">
+    <h2>Platform reviewer sign in</h2>
+    <p class="muted">Use the separate SEJU platform reviewer account. Pharmacy staff accounts are not platform reviewer accounts.</p>
+    <label for="email">Reviewer email</label>
+    <input id="email" type="email" autocomplete="username" placeholder="Platform reviewer email">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+    <button id="loginButton">Sign in</button>
+    <div class="message" id="loginMessage" role="status"></div>
+  </section>
+
+  <section class="card hidden" id="reviewPanel">
+    <h2>Application queue</h2>
+    <p id="signedInAs" class="muted"></p>
+    <p class="muted">Only active platform reviewers can read this queue or record decisions. All decisions are sent through the restricted database review function; this page does not write directly to application or pharmacy tables.</p>
+    <button id="refreshButton">Refresh application queue</button>
+    <div class="message" id="queueMessage" role="status"></div>
+    <div id="applicationList"></div>
+    <button class="secondary" id="logoutButton">Sign out</button>
+  </section>
+</main>
+<script>
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  // Public publishable key only. Reviewer authority is enforced by database RLS and RPC checks.
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const loginPanel = document.getElementById("loginPanel");
+  const reviewPanel = document.getElementById("reviewPanel");
+  const loginMessage = document.getElementById("loginMessage");
+  const queueMessage = document.getElementById("queueMessage");
+  const applicationList = document.getElementById("applicationList");
+  let currentUserId = null;
+  let queueLoadVersion = 0;
+
+  function setMessage(target, value) { target.textContent = value || ""; }
+  function addTextLine(parent, label, value) {
+    const p = document.createElement("p");
+    const strong = document.createElement("strong");
+    strong.textContent = label;
+    p.append(strong, document.createTextNode(" " + (value == null || value === "" ? "Not provided" : value)));
+    parent.appendChild(p);
+  }
+
+  function showLogin() {
+    currentUserId = null;
+    reviewPanel.classList.add("hidden");
+    loginPanel.classList.remove("hidden");
+    applicationList.replaceChildren();
+  }
+
+  async function showReviewer(session) {
+    currentUserId = session.user.id;
+    loginPanel.classList.add("hidden");
+    reviewPanel.classList.remove("hidden");
+    document.getElementById("signedInAs").textContent = "Signed in as: " + session.user.email;
+    await loadQueue();
+  }
+
+  async function login() {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    if (!email || !password) {
+      setMessage(loginMessage, "Enter your platform reviewer email and password.");
+      return;
+    }
+    const button = document.getElementById("loginButton");
+    button.disabled = true;
+    setMessage(loginMessage, "Signing in...");
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    button.disabled = false;
+    if (error) setMessage(loginMessage, "Sign-in failed: " + error.message);
+  }
+
+  async function loadQueue() {
+    if (!currentUserId) return;
+    const version = ++queueLoadVersion;
+    applicationList.replaceChildren();
+    setMessage(queueMessage, "Checking reviewer access and loading applications...");
+    const { data: userData, error: userError } = await client.auth.getUser();
+    if (version !== queueLoadVersion) return;
+    if (userError || !userData.user) {
+      setMessage(queueMessage, "Your session could not be confirmed. Please sign in again.");
+      return;
+    }
+
+    // RLS on the reviewer register allows a reviewer to read only their own active entry.
+    const { data: reviewer, error: reviewerError } = await client
+      .from("seju_platform_reviewers")
+      .select("user_id, is_active")
+      .eq("user_id", userData.user.id)
+      .maybeSingle();
+    if (version !== queueLoadVersion) return;
+    if (reviewerError || !reviewer || reviewer.is_active !== true) {
+      setMessage(queueMessage, "Access denied. This account is not an active SEJU platform reviewer. Sign out and use the separate reviewer account.");
+      return;
+    }
+
+    const { data: applications, error } = await client
+      .from("pharmacy_onboarding_applications")
+      .select("id, applicant_user_id, pharmacy_name, license_number, district, address, whatsapp_phone, status, submitted_at, updated_at")
+      .order("submitted_at", { ascending: false });
+    if (version !== queueLoadVersion) return;
+    if (error) {
+      setMessage(queueMessage, "Could not load applications: " + error.message);
+      return;
+    }
+    setMessage(queueMessage, applications.length + " application(s) visible to this active platform reviewer.");
+    if (!applications.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No pharmacy applications are waiting in the queue.";
+      applicationList.appendChild(empty);
+      return;
+    }
+
+    const ids = applications.map(app => app.id);
+    const { data: reviews, error: reviewError } = await client
+      .from("pharmacy_verification_reviews")
+      .select("id, application_id, reviewer_user_id, decision, review_notes, evidence_reference, created_at")
+      .in("application_id", ids)
+      .order("created_at", { ascending: false });
+    if (version !== queueLoadVersion) return;
+    if (reviewError) {
+      setMessage(queueMessage, "Applications loaded, but review history could not be loaded: " + reviewError.message);
+      return;
+    }
+    const historyByApplication = new Map();
+    (reviews || []).forEach(review => {
+      if (!historyByApplication.has(review.application_id)) historyByApplication.set(review.application_id, []);
+      historyByApplication.get(review.application_id).push(review);
+    });
+
+    applications.forEach(app => {
+      const card = document.createElement("article");
+      card.className = "application";
+      const heading = document.createElement("h3");
+      heading.textContent = app.pharmacy_name;
+      const status = document.createElement("span");
+      status.className = "status";
+      status.textContent = app.status.replaceAll("_", " ");
+      card.append(heading, status);
+      addTextLine(card, "Application ID:", app.id);
+      addTextLine(card, "Applicant user ID:", app.applicant_user_id);
+      addTextLine(card, "Licence reference:", app.license_number);
+      addTextLine(card, "District:", app.district);
+      addTextLine(card, "Address:", app.address);
+      addTextLine(card, "WhatsApp:", app.whatsapp_phone);
+      addTextLine(card, "Submitted:", new Date(app.submitted_at).toLocaleString());
+
+      const history = historyByApplication.get(app.id) || [];
+      if (history.length) {
+        const historyBox = document.createElement("div");
+        historyBox.className = "history";
+        const historyTitle = document.createElement("strong");
+        historyTitle.textContent = "Append-only review history";
+        historyBox.appendChild(historyTitle);
+        history.forEach(event => {
+          const entry = document.createElement("p");
+          entry.className = "muted";
+          entry.textContent = new Date(event.created_at).toLocaleString() + " · " +
+            event.decision.replaceAll("_", " ") + " · " + event.review_notes +
+            (event.evidence_reference ? " · Evidence reference: " + event.evidence_reference : "");
+          historyBox.appendChild(entry);
+        });
+        card.appendChild(historyBox);
+      } else {
+        const noHistory = document.createElement("p");
+        noHistory.className = "muted";
+        noHistory.textContent = "No review decisions have been recorded.";
+        card.appendChild(noHistory);
+      }
+
+      if (["submitted", "under_review", "more_information_required"].includes(app.status)) {
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        const notesLabel = document.createElement("label");
+        notesLabel.textContent = "Review notes (required, 3–2,000 characters)";
+        const notes = document.createElement("textarea");
+        notes.maxLength = 2000;
+        notes.placeholder = "For this synthetic test, explain what was checked or what information is missing.";
+        const evidenceLabel = document.createElement("label");
+        evidenceLabel.textContent = "Evidence reference (required for approval)";
+        const evidence = document.createElement("input");
+        evidence.maxLength = 500;
+        evidence.placeholder = "Example: STAGING-SYNTHETIC-EVIDENCE-NOT-REAL";
+        actions.append(notesLabel, notes, evidenceLabel, evidence);
+
+        const buttons = document.createElement("div");
+        buttons.className = "grid";
+
+        async function recordDecision(decision, button) {
+          const reviewNotes = notes.value.trim();
+          const evidenceReference = evidence.value.trim();
+          if (reviewNotes.length < 3) {
+            alert("Enter review notes of at least 3 characters.");
+            notes.focus();
+            return;
+          }
+          if (decision === "approved" && evidenceReference.length < 3) {
+            alert("Enter a synthetic evidence reference. Do not enter a real licence or document.");
+            evidence.focus();
+            return;
+          }
+          const descriptions = {
+            under_review: "Move this application into under review?",
+            more_information_required: "Request more information from this applicant?",
+            rejected: "Reject this synthetic staging application?",
+            approved: "Approve this synthetic staging application? This will create a verified staging pharmacy and assign the applicant the owner role. Continue only as an explicit workflow test."
+          };
+          if (!window.confirm(descriptions[decision])) return;
+          button.disabled = true;
+          button.textContent = "Recording decision...";
+          const { data, error: rpcError } = await client.rpc("review_pharmacy_onboarding_application", {
+            p_application_id: app.id,
+            p_decision: decision,
+            p_review_notes: reviewNotes,
+            p_evidence_reference: evidenceReference || null
+          });
+          if (rpcError) {
+            button.disabled = false;
+            button.textContent = decision.replaceAll("_", " ");
+            alert("Decision was not recorded: " + rpcError.message);
+            return;
+          }
+          alert("Reviewer decision recorded. New status: " + data.status + (data.pharmacy_id ? ". Staging pharmacy ID: " + data.pharmacy_id : ""));
+          await loadQueue();
+        }
+
+        if (app.status === "submitted" || app.status === "more_information_required") {
+          const start = document.createElement("button");
+          start.textContent = "Move to under review";
+          start.addEventListener("click", () => recordDecision("under_review", start));
+          buttons.appendChild(start);
+        }
+        const request = document.createElement("button");
+        request.className = "warning";
+        request.textContent = "Request more information";
+        request.addEventListener("click", () => recordDecision("more_information_required", request));
+        buttons.appendChild(request);
+
+        if (app.status === "under_review") {
+          const approve = document.createElement("button");
+          approve.textContent = "Approve and create staging pharmacy";
+          approve.addEventListener("click", () => recordDecision("approved", approve));
+          buttons.appendChild(approve);
+        }
+        const reject = document.createElement("button");
+        reject.className = "danger";
+        reject.textContent = "Reject application";
+        reject.addEventListener("click", () => recordDecision("rejected", reject));
+        buttons.appendChild(reject);
+        actions.appendChild(buttons);
+        card.appendChild(actions);
+      } else {
+        const finalNote = document.createElement("p");
+        finalNote.className = "muted";
+        finalNote.textContent = "This application has a final status. The review function does not allow it to be changed or reopened.";
+        card.appendChild(finalNote);
+      }
+      applicationList.appendChild(card);
+    });
+  }
+
+  document.getElementById("loginButton").addEventListener("click", login);
+  document.getElementById("refreshButton").addEventListener("click", loadQueue);
+  document.getElementById("logoutButton").addEventListener("click", async () => {
+    await client.auth.signOut();
+    showLogin();
+  });
+  client.auth.onAuthStateChange((_event, session) => {
+    if (session) showReviewer(session);
+    else showLogin();
+  });
+</script>
+</body>
+</html>
