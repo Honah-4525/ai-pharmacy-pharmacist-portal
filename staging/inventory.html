@@ -23,7 +23,7 @@
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}
     .table-wrap{overflow-x:auto}.pill{font-size:12px;background:#edf2f5;border-radius:12px;padding:4px 7px}
     .notice{background:#eef5f7;border-left:4px solid #087b70;padding:11px;border-radius:6px;font-size:13px;color:#405563}
-    .stock-badge{display:inline-block;padding:5px 9px;border-radius:14px;font-size:12px;font-weight:bold;white-space:nowrap}.stock-healthy{background:#e4f5ed;color:#17643e}.stock-low{background:#fff0d5;color:#8a4b08}.stock-out{background:#fde8e7;color:#9b2420}.stock-inactive{background:#edf2f5;color:#526574}.stock-summary{margin:0 0 12px;padding:12px;border-radius:8px;font-size:14px;font-weight:bold}.stock-summary-healthy{background:#e4f5ed;color:#17643e}.stock-summary-low{background:#fff0d5;color:#8a4b08}.stock-summary-out{background:#fde8e7;color:#9b2420}
+    .stock-badge{display:inline-block;padding:5px 9px;border-radius:14px;font-size:12px;font-weight:bold;white-space:nowrap}.stock-healthy{background:#e4f5ed;color:#17643e}.stock-low{background:#fff0d5;color:#8a4b08}.stock-out{background:#fde8e7;color:#9b2420}.stock-inactive{background:#edf2f5;color:#526574}.stock-summary{margin:0 0 12px;padding:12px;border-radius:8px;font-size:14px;font-weight:bold}.stock-summary-healthy{background:#e4f5ed;color:#17643e}.stock-summary-low{background:#fff0d5;color:#8a4b08}.stock-summary-out{background:#fde8e7;color:#9b2420}.expiry-summary{margin:0 0 12px;padding:12px;border-radius:8px;font-size:13px;line-height:1.5}.expiry-summary-clear{background:#e4f5ed;color:#17643e}.expiry-summary-watch{background:#fff4df;color:#8a4b08}.expiry-summary-urgent{background:#fde8e7;color:#9b2420}
   </style>
 </head>
 <body>
@@ -69,7 +69,7 @@
 
     <div class="card">
       <h2>Current inventory</h2>
-      <p class="muted">Available units exclude expired batches and quarantined returns.</p>
+      <p class="muted">Available units exclude expired batches and quarantined returns. Expiry warnings use each batch expiry date and this device's current local date.</p>
       <div id="stockAlertSummary" aria-live="polite"></div>
       <div id="inventoryList"><p class="muted">Loading…</p></div>
     </div>
@@ -174,6 +174,15 @@
     el(id).className = "message" + (good ? " success" : "");
   }
   function safeCell(value) { return value === null || value === undefined || value === "" ? "—" : String(value); }
+  function localDateKey(date) { return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-"); }
+  function dateKeyPlusDays(key, days) { const parts=key.split("-").map(Number); const date=new Date(parts[0],parts[1]-1,parts[2]+days); return localDateKey(date); }
+  function expiryStatus(expiryDate, today, soonDate, upcomingDate) {
+    if (!expiryDate) return "DATE MISSING";
+    if (expiryDate < today) return "EXPIRED";
+    if (expiryDate <= soonDate) return "EXPIRING WITHIN 30 DAYS";
+    if (expiryDate <= upcomingDate) return "UPCOMING · 31–90 DAYS";
+    return "NO NEAR-TERM WARNING";
+  }
   function makeTable(headers, rows) {
     if (!rows.length) {
       const empty = document.createElement("p");
@@ -284,8 +293,9 @@
     const medicineNames=new Map((meds||[]).map(m=>[m.id,[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ")]));
     batchRows=(batches||[]).map(b=>({ ...b, medicine_name: medicineNames.get(inventory.find(i=>i.id===b.inventory_id)?.medicine_id)||"Medicine" }));
     populateBatchOptions();
-    const now=new Date();
-    const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
+    const today=localDateKey(new Date());
+    const soonDate=dateKeyPlusDays(today,30);
+    const upcomingDate=dateKeyPlusDays(today,90);
     const usableBatches=(batches||[]).filter(b=>b.expiry_date && b.expiry_date>=today);
     const totals=new Map();
     usableBatches.forEach(b=>totals.set(b.inventory_id,(totals.get(b.inventory_id)||0)+b.quantity_on_hand));
@@ -303,6 +313,7 @@
         i.reorder_level,
         available,
         (batches||[]).filter(b=>b.inventory_id===i.id).map(b=>b.batch_number+" · "+b.quantity_on_hand+" units · exp "+b.expiry_date).join("\n")||"No batches",
+        (batches||[]).filter(b=>b.inventory_id===i.id && b.quantity_on_hand>0 && expiryStatus(b.expiry_date,today,soonDate,upcomingDate)!=="NO NEAR-TERM WARNING").map(b=>b.batch_number+" · "+expiryStatus(b.expiry_date,today,soonDate,upcomingDate)+" · "+b.expiry_date).join("\n")||"No near-term expiry warnings",
         i.is_active?"Active":"Inactive",
         {text:alertText,className:alertClass}
       ];
@@ -321,7 +332,25 @@
       summaryBox.textContent="No low-stock or out-of-stock alerts. "+statusCounts.healthy+" active item(s) are above their reorder level.";
     }
     summary.appendChild(summaryBox);
-    const node=makeTable(["Medicine","Price","Reorder at","Available units","Batches","Record status","Stock alert"],records);
+    const expiryCounts={expired:{batches:0,units:0},soon:{batches:0,units:0},upcoming:{batches:0,units:0}};
+    (batches||[]).filter(b=>b.quantity_on_hand>0).forEach(b=>{
+      const status=expiryStatus(b.expiry_date,today,soonDate,upcomingDate);
+      if(status==="EXPIRED"){expiryCounts.expired.batches++;expiryCounts.expired.units+=b.quantity_on_hand;}
+      else if(status==="EXPIRING WITHIN 30 DAYS"){expiryCounts.soon.batches++;expiryCounts.soon.units+=b.quantity_on_hand;}
+      else if(status==="UPCOMING · 31–90 DAYS"){expiryCounts.upcoming.batches++;expiryCounts.upcoming.units+=b.quantity_on_hand;}
+    });
+    const expiryBox=document.createElement("div");
+    const hasExpired=expiryCounts.expired.batches>0;
+    const hasSoon=expiryCounts.soon.batches>0;
+    const hasUpcoming=expiryCounts.upcoming.batches>0;
+    expiryBox.className="expiry-summary "+(hasExpired?"expiry-summary-urgent":(hasSoon||hasUpcoming?"expiry-summary-watch":"expiry-summary-clear"));
+    expiryBox.textContent="BATCH EXPIRY WATCH — "+
+      expiryCounts.expired.batches+" expired batch(es) / "+expiryCounts.expired.units+" units; "+
+      expiryCounts.soon.batches+" batch(es) expiring within 30 days / "+expiryCounts.soon.units+" units; "+
+      expiryCounts.upcoming.batches+" upcoming within 31–90 days / "+expiryCounts.upcoming.units+" units. "+
+      "Only positive-quantity batches are counted. Expired units are excluded from available stock.";
+    summary.appendChild(expiryBox);
+    const node=makeTable(["Medicine","Price","Reorder at","Available units","Batches","Expiry warnings","Record status","Stock alert"],records);
     el("inventoryList").replaceChildren(node);
   }
 
