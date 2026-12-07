@@ -264,7 +264,7 @@
     const currentMedicineIds = new Set((linkedInventory || []).map(row => row.medicine_id));
     const canCheckCurrentInventory = !inventoryLinkError;
 
-    const normalize = value => String(value == null ? "" : value).trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const normalize = value => String(value == null ? "" : value).trim().replace(/\s+/g, " ").toLocaleLowerCase();
     const catalogueKey = medicine => JSON.stringify([
       normalize(medicine.generic_name),
       normalize(medicine.brand_name),
@@ -309,10 +309,12 @@
           duplicateCount: ordered.length - 1
         });
       } else if (alreadyLinkedHere.length > 1) {
-        // Do not hide a medicine ID that already has its own inventory record at this pharmacy.
-        alreadyLinkedHere.forEach(medicine => selectableRows.push({
+        // Preserve every existing catalogue ID when this pharmacy already has multiple linked records.
+        ordered.forEach(medicine => selectableRows.push({
           ...medicine,
-          selectorNote: " · same details; separate existing inventory record"
+          selectorNote: currentMedicineIds.has(medicine.id)
+            ? " · same details; separate existing inventory record"
+            : " · same details; historical catalogue record"
         }));
       } else {
         // No record is linked to this pharmacy: use the earliest catalogue record consistently.
