@@ -23,6 +23,7 @@
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}
     .table-wrap{overflow-x:auto}.pill{font-size:12px;background:#edf2f5;border-radius:12px;padding:4px 7px}
     .notice{background:#eef5f7;border-left:4px solid #087b70;padding:11px;border-radius:6px;font-size:13px;color:#405563}
+    .stock-badge{display:inline-block;padding:5px 9px;border-radius:14px;font-size:12px;font-weight:bold;white-space:nowrap}.stock-healthy{background:#e4f5ed;color:#17643e}.stock-low{background:#fff0d5;color:#8a4b08}.stock-out{background:#fde8e7;color:#9b2420}.stock-inactive{background:#edf2f5;color:#526574}.stock-summary{margin:0 0 12px;padding:12px;border-radius:8px;font-size:14px;font-weight:bold}.stock-summary-healthy{background:#e4f5ed;color:#17643e}.stock-summary-low{background:#fff0d5;color:#8a4b08}.stock-summary-out{background:#fde8e7;color:#9b2420}
   </style>
 </head>
 <body>
@@ -68,6 +69,8 @@
 
     <div class="card">
       <h2>Current inventory</h2>
+      <p class="muted">Available units exclude expired batches and quarantined returns.</p>
+      <div id="stockAlertSummary" aria-live="polite"></div>
       <div id="inventoryList"><p class="muted">Loading…</p></div>
     </div>
 
@@ -186,7 +189,7 @@
     const tbody = document.createElement("tbody");
     rows.forEach(row => {
       const tr=document.createElement("tr");
-      row.forEach(value => { const td=document.createElement("td"); td.textContent=safeCell(value); tr.appendChild(td); });
+      row.forEach(value => { const td=document.createElement("td"); if(value && typeof value==="object" && Object.prototype.hasOwnProperty.call(value,"text")){td.textContent=value.text;td.className=value.className||"";}else{td.textContent=safeCell(value);} tr.appendChild(td); });
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
@@ -267,7 +270,7 @@
       .select("id, medicine_id, selling_price, reorder_level, is_active, updated_at")
       .eq("pharmacy_id", pharmacyId).order("updated_at", {ascending:false});
     if (error) { el("inventoryList").textContent="Inventory could not be loaded: "+error.message; return; }
-    if (!inventory || !inventory.length) { batchRows=[]; populateBatchOptions(); el("inventoryList").innerHTML='<p class="muted">No inventory records yet. Use the form above to add clearly synthetic staging stock.</p>'; return; }
+    if (!inventory || !inventory.length) { batchRows=[]; populateBatchOptions(); el("stockAlertSummary").replaceChildren(); el("inventoryList").innerHTML='<p class="muted">No inventory records yet. Use the form above to add clearly synthetic staging stock.</p>'; return; }
     const ids=inventory.map(x=>x.medicine_id);
     const { data: meds, error: medError }=await client.from("medicines")
       .select("id,generic_name,brand_name,strength,dosage_form").in("id",ids);
@@ -281,17 +284,44 @@
     const medicineNames=new Map((meds||[]).map(m=>[m.id,[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ")]));
     batchRows=(batches||[]).map(b=>({ ...b, medicine_name: medicineNames.get(inventory.find(i=>i.id===b.inventory_id)?.medicine_id)||"Medicine" }));
     populateBatchOptions();
+    const now=new Date();
+    const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
+    const usableBatches=(batches||[]).filter(b=>b.expiry_date && b.expiry_date>=today);
     const totals=new Map();
-    (batches||[]).forEach(b=>totals.set(b.inventory_id,(totals.get(b.inventory_id)||0)+b.quantity_on_hand));
-    const records=inventory.map(i=>[
-      names.get(i.medicine_id)||i.medicine_id,
-      "UGX "+Number(i.selling_price||0).toLocaleString(),
-      i.reorder_level,
-      totals.get(i.id)||0,
-      (batches||[]).filter(b=>b.inventory_id===i.id).map(b=>b.batch_number+" · "+b.quantity_on_hand+" units · exp "+b.expiry_date).join("\n")||"No batches",
-      i.is_active?"Active":"Inactive"
-    ]);
-    const node=makeTable(["Medicine","Price","Reorder at","Total units","Batches","Status"],records);
+    usableBatches.forEach(b=>totals.set(b.inventory_id,(totals.get(b.inventory_id)||0)+b.quantity_on_hand));
+    const statusCounts={healthy:0,low:0,out:0,inactive:0};
+    const records=inventory.map(i=>{
+      const available=totals.get(i.id)||0;
+      let alertText,alertClass;
+      if(!i.is_active){alertText="INACTIVE";alertClass="stock-badge stock-inactive";statusCounts.inactive++;}
+      else if(available===0){alertText="OUT OF STOCK";alertClass="stock-badge stock-out";statusCounts.out++;}
+      else if(available<=i.reorder_level){alertText="LOW STOCK · REORDER";alertClass="stock-badge stock-low";statusCounts.low++;}
+      else{alertText="HEALTHY";alertClass="stock-badge stock-healthy";statusCounts.healthy++;}
+      return [
+        names.get(i.medicine_id)||i.medicine_id,
+        "UGX "+Number(i.selling_price||0).toLocaleString(),
+        i.reorder_level,
+        available,
+        (batches||[]).filter(b=>b.inventory_id===i.id).map(b=>b.batch_number+" · "+b.quantity_on_hand+" units · exp "+b.expiry_date).join("\n")||"No batches",
+        i.is_active?"Active":"Inactive",
+        {text:alertText,className:alertClass}
+      ];
+    });
+    const summary=el("stockAlertSummary");
+    summary.replaceChildren();
+    const summaryBox=document.createElement("div");
+    if(statusCounts.out>0){
+      summaryBox.className="stock-summary stock-summary-out";
+      summaryBox.textContent=statusCounts.out+" item(s) out of stock. Replenishment is needed immediately.";
+    }else if(statusCounts.low>0){
+      summaryBox.className="stock-summary stock-summary-low";
+      summaryBox.textContent=statusCounts.low+" item(s) at or below their reorder level. Replenishment is recommended.";
+    }else{
+      summaryBox.className="stock-summary stock-summary-healthy";
+      summaryBox.textContent="No low-stock or out-of-stock alerts. "+statusCounts.healthy+" active item(s) are above their reorder level.";
+    }
+    summary.appendChild(summaryBox);
+    const node=makeTable(["Medicine","Price","Reorder at","Available units","Batches","Record status","Stock alert"],records);
     el("inventoryList").replaceChildren(node);
   }
 
