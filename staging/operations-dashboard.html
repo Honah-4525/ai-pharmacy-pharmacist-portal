@@ -27,6 +27,7 @@ body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color
 <div class="card"><h2>Batch expiry exposure</h2><div id="expiry"></div></div>
 <div class="card"><h2>Stock reconciliation</h2><p class="muted">Shows the latest 20 stocktake sessions. Variance is physical count minus the original system snapshot. An in-progress session does not change stock.</p><div id="stocktakeMetrics" class="grid"></div><div id="stocktakes" class="table-wrap"></div></div>
 <div class="card"><h2>Recent stock movement activity</h2><p class="muted">Latest 10 movement records for this pharmacy.</p><div id="movements" class="table-wrap"></div></div>
+<div class="card"><h2>Investigation & exception activity</h2><p class="muted">Append-only review events recorded by owners and pharmacists. Follow-up and resolved figures use the latest recorded action for each source among the latest 200 events; this is an audit summary, not an automated task or proof of wrongdoing.</p><div id="reviewMetrics" class="grid"></div><div id="reviews" class="table-wrap"></div><p><a class="nav secondary" href="exception-review.html">Open discrepancy & exception review</a></p></div>
 </div></div>
 <script>
 const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
@@ -84,6 +85,15 @@ async function refresh(){
   const batchMap=new Map(batches.map(b=>[b.id,b]));
   const movementRows=(mr.data||[]).map(m=>{const b=batchMap.get(m.batch_id),i=invMap.get(m.inventory_id);return [new Date(m.created_at).toLocaleString(),medName.get(i?.medicine_id)||"Medicine",m.movement_type,(Number(m.quantity_change)>0?"+":"")+m.quantity_change,m.reason,b?.batch_number||"—"];});
   el("movements").replaceChildren(table(["When","Medicine","Type","Change","Reason","Batch"],movementRows,"No stock movements found."));
+  const xr=await client.from("inventory_exception_review_events").select("source_type,source_id,action,note,actor_user_id,created_at").eq("pharmacy_id",pharmacyId).order("created_at",{ascending:false}).limit(200);
+  if(xr.error)throw xr.error;
+  const reviews=xr.data||[],latestBySource=new Map();
+  reviews.forEach(r=>{const key=r.source_type+":"+r.source_id;if(!latestBySource.has(key))latestBySource.set(key,r);});
+  const followUps=[...latestBySource.values()].filter(r=>r.action==="follow_up_required").length;
+  const resolved=[...latestBySource.values()].filter(r=>r.action==="resolved").length;
+  el("reviewMetrics").replaceChildren(metric("Review events loaded",String(reviews.length),"Latest 200 append-only events"),metric("Sources with latest action: follow-up",String(followUps),"Based on each source's latest recorded event"),metric("Sources with latest action: resolved",String(resolved),"Based on each source's latest recorded event"));
+  const reviewTableRows=reviews.slice(0,10).map(r=>[new Date(r.created_at).toLocaleString(),r.source_type,r.source_id.slice(0,8),r.action,r.note]);
+  el("reviews").replaceChildren(table(["Recorded","Source type","Source ID","Latest action","Review note"],reviewTableRows,"No investigation events have been recorded."));
   el("message").textContent="Dashboard refreshed. All information is read-only and limited to the assigned staging pharmacy.";
  }catch(e){el("message").textContent="Could not load the complete operations dashboard: "+(e.message||String(e))+". No data was changed.";}
  finally{loading=false;el("refresh").disabled=false;}
