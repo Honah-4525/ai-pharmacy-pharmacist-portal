@@ -44,6 +44,7 @@ let pharmacyId=null,allSessions=[],allLines=[],inventoryById=new Map(),batchById
 function message(s){el("message").textContent=s;}
 function localStart(date){return new Date(date+"T00:00:00").toISOString();}
 function localEnd(date){const d=new Date(date+"T00:00:00");d.setDate(d.getDate()+1);return d.toISOString();}
+function localDay(value){const d=new Date(value);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
 function csv(v){const s=v===null||v===undefined?"":String(v);return '"'+s.replace(/"/g,'""')+'"';}
 function metric(label,value,detail){const d=document.createElement("div");d.className="metric";const s=document.createElement("span");s.className="muted";s.textContent=label;const b=document.createElement("strong");b.textContent=value;d.append(s,b);if(detail){const p=document.createElement("p");p.className="muted";p.textContent=detail;d.appendChild(p);}return d;}
 function detailsForLine(line){
@@ -69,7 +70,7 @@ function applyFilters(){
  if(from&&to&&from>to){message("The start date must be on or before the end date.");return;}
  filteredSessions=allSessions.filter(s=>{
   if(status&&s.status!==status)return false;
-  const day=String(s.started_at).slice(0,10);
+  const day=localDay(s.started_at);
   if(from&&day<from)return false;if(to&&day>to)return false;return true;
  });
  render();
