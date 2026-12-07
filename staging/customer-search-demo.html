@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SEJU Health synthetic staging demonstration of medicine availability search.">
+  <title>SEJU Health | Synthetic Medicine Search Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box}
+    body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}
+    .container{max-width:760px;margin:22px auto}
+    .card{background:#fff;padding:20px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+    h1{color:#087b70;font-size:26px;margin:0 0 8px}
+    h2{font-size:19px;margin:0 0 12px}
+    p{line-height:1.5}
+    .status{display:inline-block;padding:6px 10px;border-radius:14px;font-size:12px;font-weight:bold}
+    .warning{background:#fff0d6;color:#854900}
+    .muted{color:#60717e;font-size:13px}
+    label{display:block;font-weight:bold;margin:12px 0 6px}
+    input,button{width:100%;padding:13px;border-radius:7px;font-size:16px}
+    input{border:1px solid #ccd5dc;background:#fff}
+    button{border:0;background:#087b70;color:#fff;font-weight:bold;cursor:pointer;margin-top:10px}
+    button:disabled{opacity:.6;cursor:wait}
+    .message{font-size:14px;margin-top:12px;white-space:pre-wrap}
+    .result{border:1px solid #e1e7eb;border-radius:9px;padding:15px;margin:12px 0}
+    .result h3{margin:0 0 8px;font-size:17px}
+    .price{font-size:20px;font-weight:bold;color:#087b70;margin:8px 0}
+    .tag{display:inline-block;background:#fff0d6;color:#854900;padding:6px 9px;border-radius:14px;font-size:12px;font-weight:bold}
+    .notice{background:#fff8e9;border-left:4px solid #b7791f;padding:12px;border-radius:6px;font-size:13px;color:#614515}
+    a{color:#087b70}
+    footer{font-size:12px;color:#60717e;text-align:center;padding:8px}
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="card">
+      <h1>SEJU Health</h1>
+      <p><strong>Positive medicine-search demonstration</strong></p>
+      <span class="status warning">SYNTHETIC STAGING TEST · NOT A REAL PHARMACY</span>
+      <p class="muted">This separate demonstration proves how a positive medicine-availability result can look. It uses one fictional pharmacy fixture and synthetic stock.</p>
+      <div class="notice"><strong>Important:</strong> The pharmacy shown here is explicitly unverified and is not a real SEJU Health partner. This page calls a separate staging-only database function. It is not the live customer search and must never be used to find or order real medicines.</div>
+    </section>
+
+    <section class="card">
+      <h2>Search synthetic test stock</h2>
+      <form id="searchForm">
+        <label for="query">Medicine name, brand or strength</label>
+        <input id="query" type="search" minlength="2" maxlength="100" placeholder="Try Synthetic Test Medicine" autocomplete="off" required>
+        <button id="searchButton" type="submit">Search demo stock</button>
+      </form>
+      <div id="message" class="message" role="status" aria-live="polite"></div>
+      <div id="results" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <h2>What this test proves</h2>
+      <ul>
+        <li>The search can return a positive result.</li>
+        <li>Medicine name, pharmacy name, district and price can be displayed.</li>
+        <li>Prescription-required information is shown clearly.</li>
+        <li>The separate live customer search continues to exclude this unverified synthetic pharmacy.</li>
+      </ul>
+      <p class="muted">This fixture currently contains one synthetic listing. It demonstrates a search result, not a multi-pharmacy price comparison.</p>
+      <p><a href="customer-search.html">Open the separate customer search for verified pharmacies</a></p>
+    </section>
+
+    <section class="card">
+      <h2>Safety and limitations</h2>
+      <p class="muted">No orders, reservations, payments, patient details, prescription uploads, pharmacy contact or notifications are supported here. The displayed availability is synthetic test data, not a guarantee of real stock.</p>
+      <p class="muted">If a medicine requires a prescription, a qualified pharmacist must verify it before supply. SEJU Health does not diagnose conditions or prescribe medicines.</p>
+    </section>
+    <footer>SEJU Health · Healthcare, Connected. · Isolated staging demonstration only</footer>
+  </main>
+
+  <script>
+    "use strict";
+    const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+    // Public publishable key. This page calls only the isolated staging demo RPC.
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+    const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    const form = document.getElementById("searchForm");
+    const queryInput = document.getElementById("query");
+    const searchButton = document.getElementById("searchButton");
+    const message = document.getElementById("message");
+    const results = document.getElementById("results");
+
+    function addText(parent, tag, value, className) {
+      const node = document.createElement(tag);
+      node.textContent = value == null || value === "" ? "Not provided" : String(value);
+      if (className) node.className = className;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function formatPrice(value) {
+      if (value == null || value === "") return "Price not provided";
+      const amount = Number(value);
+      if (!Number.isFinite(amount)) return "Price not provided";
+      return "UGX " + new Intl.NumberFormat("en-UG", { maximumFractionDigits: 2 }).format(amount);
+    }
+
+    function renderResults(rows) {
+      results.replaceChildren();
+      rows.forEach(row => {
+        const card = document.createElement("article");
+        card.className = "result";
+        const title = [row.generic_name, row.brand_name, row.strength, row.dosage_form]
+          .filter(Boolean).join(" · ");
+        addText(card, "h3", title || "Medicine details unavailable");
+        if (row.category) addText(card, "p", "Category: " + row.category, "muted");
+        addText(card, "p", formatPrice(row.selling_price), "price");
+        addText(card, "p", row.pharmacy_name + (row.district ? " · " + row.district : ""));
+        addText(card, "span", "SYNTHETIC TEST LISTING · NOT A REAL PARTNER", "tag");
+        if (row.requires_prescription) {
+          addText(card, "p", "Prescription required — pharmacist verification is necessary before supply.", "notice");
+        } else {
+          addText(card, "p", "Prescription flag: not required in this synthetic catalogue record.", "muted");
+        }
+        results.appendChild(card);
+      });
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const query = queryInput.value.trim();
+      results.replaceChildren();
+      if (query.length < 2 || query.length > 100) {
+        message.textContent = "Enter at least 2 characters and no more than 100.";
+        return;
+      }
+      searchButton.disabled = true;
+      searchButton.textContent = "Searching demo stock…";
+      message.textContent = "Checking isolated synthetic staging data…";
+      try {
+        const { data, error } = await client.rpc("search_staging_demo_medicine_availability", {
+          p_query: query
+        });
+        if (error) {
+          message.textContent = "The demonstration search is temporarily unavailable. Please try again later.";
+          return;
+        }
+        const rows = Array.isArray(data) ? data : [];
+        if (!rows.length) {
+          message.textContent = "No matching synthetic test listing was found. Try Synthetic Test Medicine.";
+          return;
+        }
+        message.textContent = rows.length + " synthetic test listing(s). This is not a real pharmacy availability result.";
+        renderResults(rows);
+      } catch (error) {
+        message.textContent = "The demonstration search is temporarily unavailable. Please try again later.";
+      } finally {
+        searchButton.disabled = false;
+        searchButton.textContent = "Search demo stock";
+      }
+    });
+  </script>
+</body>
+</html>
