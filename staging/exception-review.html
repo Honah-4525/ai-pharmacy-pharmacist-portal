@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEJU Health | Staging Discrepancy & Exception Review</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}.container{max-width:1150px;margin:20px auto}.card{background:#fff;padding:18px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:24px}h2{font-size:19px;margin-top:0}.muted{color:#60717e;font-size:13px}.status{display:inline-block;padding:5px 9px;border-radius:14px;background:#fff4df;color:#8a4b08;font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.metric{border:1px solid #e1e7eb;border-radius:9px;padding:12px}.metric strong{display:block;font-size:21px;margin-top:6px;overflow-wrap:anywhere}label{display:block;font-weight:bold;font-size:13px;margin:10px 0 5px}input,select,textarea,button,.nav{box-sizing:border-box;width:100%;padding:11px;border:1px solid #ccd5dc;border-radius:7px;font-size:14px;background:white}textarea{min-height:100px;resize:vertical}button,.nav{display:inline-block;text-align:center;border:0;background:#087b70;color:white;font-weight:bold;text-decoration:none;cursor:pointer;margin:4px 4px 4px 0}.secondary{background:#526574}button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button,.actions a{width:auto}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}th{white-space:nowrap}.message{font-size:14px;white-space:pre-wrap;margin:10px 0}.good{color:#17643e}.warning{color:#8a4b08}.danger{color:#9b2420}
+</style></head>
+<body><div class="container">
+<div class="card">
+<h1>SEJU Health</h1>
+<p>Staging Pharmacy Discrepancy & Exception Review — synthetic test environment only</p>
+<span class="status">STAGING ONLY · INVESTIGATION LOG · NO PRODUCTION DATA</span>
+<p class="muted">Review stock movements and reconciliation records, then append an investigation note. A review entry never changes stock, rewrites source records, approves stocktakes, or sends notifications. Candidate records are prompts for human review, not proof of an error or wrongdoing.</p>
+<p id="identity" class="muted">Checking signed-in session…</p>
+<div class="actions">
+<a class="nav secondary" href="owner-overview.html">Owner overview</a>
+<a class="nav secondary" href="operations-dashboard.html">Operations dashboard</a>
+<a class="nav secondary" href="movement-report.html">Stock movement report</a>
+<a class="nav secondary" href="stocktake-history.html">Stock reconciliation history</a>
+<button id="refresh" disabled>Refresh review data</button>
+</div>
+<div id="message" class="message"></div>
+</div>
+<div id="reviewApp" hidden>
+<div class="card"><h2>Review snapshot</h2><div id="metrics" class="grid"></div></div>
+<div class="card"><h2>Stock movement records</h2><p class="muted">Latest 100 movements from this pharmacy. Select a record below to add a separate review event.</p><div id="movementTable" class="table-wrap"></div></div>
+<div class="card"><h2>Stock reconciliation sessions</h2><p class="muted">Latest 100 sessions. Sessions with a saved variance or still in progress may merit review. Historical test sessions remain unchanged.</p><div id="sessionTable" class="table-wrap"></div></div>
+<div class="card"><h2>Record an investigation outcome</h2>
+<p class="muted">Choose a source record, action and note. Notes must describe the review or follow-up, not alter the original transaction.</p>
+<label for="sourceSelect">Source record</label><select id="sourceSelect"><option value="">Select a movement or stocktake session</option></select>
+<label for="actionSelect">Review action</label><select id="actionSelect">
+<option value="reviewed">Reviewed — examined; no further action recorded</option>
+<option value="explanation_recorded">Explanation recorded — context documented</option>
+<option value="follow_up_required">Follow-up required — further action is needed</option>
+<option value="resolved">Resolved — investigation concluded</option>
+</select>
+<label for="reviewNote">Review note (3–1,000 characters)</label><textarea id="reviewNote" maxlength="1000" placeholder="Describe what was checked, the explanation received, or the follow-up required."></textarea>
+<button id="saveReview" disabled>Save review event</button>
+</div>
+<div class="card"><h2>Review history</h2><p class="muted">Append-only review events for this pharmacy, newest first. Source records remain unchanged.</p><div id="historyTable" class="table-wrap"></div></div>
+</div></div>
+<script>
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_ANON_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+const el=id=>document.getElementById(id);
+let pharmacyId=null,busy=false,candidates=new Map(),inventoryById=new Map(),medicineById=new Map(),batchById=new Map(),movementRows=[],sessionRows=[],lineRows=[],reviewRows=[];
+function cell(value){return value===null||value===undefined||value===""?"—":String(value);}
+function table(headers,rows,empty){if(!rows.length){const p=document.createElement("p");p.className="muted";p.textContent=empty||"No records.";return p;}const t=document.createElement("table"),h=document.createElement("thead"),hr=document.createElement("tr");headers.forEach(x=>{const th=document.createElement("th");th.textContent=x;hr.appendChild(th)});h.appendChild(hr);t.appendChild(h);const b=document.createElement("tbody");rows.forEach(row=>{const tr=document.createElement("tr");row.forEach(x=>{const td=document.createElement("td");td.textContent=cell(x);tr.appendChild(td)});b.appendChild(tr)});t.appendChild(b);return t;}
+function metric(label,value,detail){const d=document.createElement("div");d.className="metric";const l=document.createElement("span");l.className="muted";l.textContent=label;const v=document.createElement("strong");v.textContent=value;d.append(l,v);if(detail){const p=document.createElement("p");p.className="muted";p.textContent=detail;d.append(p)}return d;}
+function medicineName(inventoryId){const inv=inventoryById.get(inventoryId),m=inv?medicineById.get(inv.medicine_id):null;return m?[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / "):"Medicine";}
+function buildCandidates(){
+ candidates=new Map();
+ movementRows.forEach(m=>{const batch=batchById.get(m.batch_id);const label="MOVEMENT · "+new Date(m.created_at).toLocaleString()+" · "+m.movement_type+" "+(Number(m.quantity_change)>0?"+":"")+m.quantity_change+" · "+medicineName(m.inventory_id)+" · "+(batch?.batch_number||"batch unknown");candidates.set("stock_movement:"+m.id,{type:"stock_movement",id:m.id,label});});
+ sessionRows.forEach(s=>{const lines=lineRows.filter(x=>x.session_id===s.id),counted=lines.filter(x=>x.counted_quantity!==null);const variance=counted.reduce((n,x)=>n+Number(x.counted_quantity)-Number(x.system_quantity),0);const differs=counted.filter(x=>Number(x.counted_quantity)!==Number(x.system_quantity)).length;const label="STOCKTAKE · "+new Date(s.started_at).toLocaleString()+" · "+s.status+" · "+differs+" differing batch(es) · net "+(variance>0?"+":"")+variance+" · "+s.id.slice(0,8);candidates.set("stocktake_session:"+s.id,{type:"stocktake_session",id:s.id,label});});
+ const sel=el("sourceSelect"),previous=sel.value;sel.replaceChildren(new Option("Select a movement or stocktake session",""));[...candidates.entries()].forEach(([key,c])=>sel.add(new Option(c.label,key)));if(candidates.has(previous))sel.value=previous;
+ el("saveReview").disabled=!sel.value||busy;
+}
+async function loadData(){
+ if(busy)return;busy=true;el("refresh").disabled=true;el("saveReview").disabled=true;el("message").textContent="Loading pharmacy review data…";
+ try{
+  const ir=await client.from("pharmacy_inventory").select("id,medicine_id").eq("pharmacy_id",pharmacyId);if(ir.error)throw ir.error;const inv=ir.data||[];inventoryById=new Map(inv.map(x=>[x.id,x]));const invIds=inv.map(x=>x.id),medIds=[...new Set(inv.map(x=>x.medicine_id))];
+  if(medIds.length){const mr=await client.from("medicines").select("id,generic_name,brand_name,strength,dosage_form").in("id",medIds);if(mr.error)throw mr.error;medicineById=new Map((mr.data||[]).map(x=>[x.id,x]));}else medicineById=new Map();
+  if(invIds.length){
+   const [br,mr]=await Promise.all([client.from("inventory_batches").select("id,batch_number,expiry_date").in("inventory_id",invIds),client.from("inventory_movements").select("id,inventory_id,batch_id,movement_type,quantity_change,reason,actor_user_id,stocktake_session_id,created_at").in("inventory_id",invIds).order("created_at",{ascending:false}).limit(100)]);
+   if(br.error||mr.error)throw br.error||mr.error;batchById=new Map((br.data||[]).map(x=>[x.id,x]));movementRows=mr.data||[];
+  }else{batchById=new Map();movementRows=[];}
+  const sr=await client.from("inventory_stocktake_sessions").select("id,status,started_at,approved_at").eq("pharmacy_id",pharmacyId).order("started_at",{ascending:false}).limit(100);if(sr.error)throw sr.error;sessionRows=sr.data||[];
+  const sessionIds=sessionRows.map(x=>x.id);if(sessionIds.length){const lr=await client.from("inventory_stocktake_lines").select("id,session_id,inventory_id,batch_id,system_quantity,counted_quantity,count_notes,counted_at").eq("pharmacy_id",pharmacyId).in("session_id",sessionIds);if(lr.error)throw lr.error;lineRows=lr.data||[];}else lineRows=[];
+  const rr=await client.from("inventory_exception_review_events").select("id,source_type,source_id,action,note,actor_user_id,created_at").eq("pharmacy_id",pharmacyId).order("created_at",{ascending:false}).limit(200);if(rr.error)throw rr.error;reviewRows=rr.data||[];
+  render();el("message").textContent="Review data refreshed. No source stock or reconciliation records were changed.";
+ }catch(e){el("message").textContent="Could not load review data: "+(e.message||String(e))+". No data was changed.";}
+ finally{busy=false;el("refresh").disabled=false;el("saveReview").disabled=!el("sourceSelect").value;}
+}
+function render(){
+ const differing=lineRows.filter(x=>x.counted_quantity!==null&&Number(x.counted_quantity)!==Number(x.system_quantity)).length;
+ const inProgress=sessionRows.filter(x=>x.status==="in_progress").length;
+ el("metrics").replaceChildren(metric("Movements loaded",String(movementRows.length),"Latest 100"),metric("Stocktakes loaded",String(sessionRows.length),"Latest 100"),metric("Saved count variances",String(differing),"Across loaded sessions; not proof of an error"),metric("In-progress stocktakes",String(inProgress),"May be awaiting completion"),metric("Review events",String(reviewRows.length),"Latest 200"));
+ const movementData=movementRows.map(m=>[new Date(m.created_at).toLocaleString(),medicineName(m.inventory_id),batchById.get(m.batch_id)?.batch_number,m.movement_type,(Number(m.quantity_change)>0?"+":"")+m.quantity_change,m.reason,m.id]);
+ el("movementTable").replaceChildren(table(["Date","Medicine","Batch","Movement","Change","Reason / reference","Source ID"],movementData,"No stock movements found."));
+ const sessionData=sessionRows.map(s=>{const lines=lineRows.filter(x=>x.session_id===s.id),counted=lines.filter(x=>x.counted_quantity!==null),changed=counted.filter(x=>Number(x.counted_quantity)!==Number(x.system_quantity));const delta=counted.reduce((n,x)=>n+Number(x.counted_quantity)-Number(x.system_quantity),0);return [new Date(s.started_at).toLocaleString(),s.status,counted.length+" / "+lines.length,changed.length,(delta>0?"+":"")+delta,s.approved_at?new Date(s.approved_at).toLocaleString():"Not approved",s.id];});
+ el("sessionTable").replaceChildren(table(["Started","Status","Counts saved","Batches differing","Net variance","Approved at","Source ID"],sessionData,"No stocktake sessions found."));
+ const hist=reviewRows.map(r=>[new Date(r.created_at).toLocaleString(),r.source_type,r.source_id,r.action,r.note,r.actor_user_id,r.id]);
+ el("historyTable").replaceChildren(table(["Recorded","Source type","Source ID","Action","Review note","Reviewer user ID","Review event ID"],hist,"No review events recorded yet."));
+ buildCandidates();
+}
+async function initialise(){
+ const {data:s,error:se}=await client.auth.getSession();if(se||!s?.session){el("identity").textContent="No active sign-in. Sign in through the main pharmacist portal, then open this page in the same browser.";return;}
+ const {data:u,error:ue}=await client.auth.getUser();if(ue||!u.user){el("identity").textContent="Unable to verify your account. Sign in again.";return;}
+ const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();if(me||!m){el("identity").textContent="No pharmacy staff membership was found.";return;}
+ if(!["owner","pharmacist"].includes(m.role)){el("identity").textContent="Access restricted. This page is available to pharmacy owners and pharmacists only.";return;}
+ pharmacyId=m.pharmacy_id;const {data:p,error:pe}=await client.from("pharmacies").select("name,district").eq("id",pharmacyId).maybeSingle();if(pe||!p){el("identity").textContent="Could not load the assigned pharmacy.";return;}
+ el("identity").textContent="Signed in as: "+u.user.email+" · "+p.name+" · Role: "+m.role+" · "+(p.district||"");el("reviewApp").hidden=false;el("refresh").disabled=false;await loadData();
+}
+el("refresh").addEventListener("click",loadData);
+el("sourceSelect").addEventListener("change",()=>{el("saveReview").disabled=!el("sourceSelect").value||busy;});
+el("saveReview").addEventListener("click",async()=>{
+ const selected=candidates.get(el("sourceSelect").value),action=el("actionSelect").value,note=el("reviewNote").value.trim();
+ if(!selected){el("message").textContent="Select a source record first.";return;}
+ if(note.length<3||note.length>1000){el("message").textContent="Enter a review note between 3 and 1,000 characters.";return;}
+ el("saveReview").disabled=true;el("refresh").disabled=true;el("message").textContent="Saving append-only review event…";
+ try{
+  const {data,error}=await client.rpc("record_inventory_exception_review",{p_pharmacy_id:pharmacyId,p_source_type:selected.type,p_source_id:selected.id,p_action:action,p_note:note});
+  if(error)throw error;
+  el("reviewNote").value="";el("message").textContent="Review event saved. Source record and stock were not changed. Review event ID: "+data;
+  await loadData();
+ }catch(e){el("message").textContent="Review event was not saved: "+(e.message||String(e));el("saveReview").disabled=false;el("refresh").disabled=false;}
+});
+client.auth.onAuthStateChange((_event,session)=>{if(!session){el("reviewApp").hidden=true;el("identity").textContent="Signed out. Sign in through the main pharmacist portal.";el("refresh").disabled=true;}});
+initialise();
+</script></body></html>
