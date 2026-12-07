@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEJU Health | Staging Inventory</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}
+    .container{max-width:900px;margin:20px auto}
+    .card{background:#fff;padding:20px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+    h1{color:#087b70;font-size:24px}h2{font-size:19px;margin-top:0}
+    label{display:block;font-weight:bold;margin:12px 0 5px}
+    input,select,button{width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:7px;font-size:15px}
+    input,select{border:1px solid #ccd5dc;background:white}
+    button{background:#087b70;color:white;border:0;font-weight:bold;cursor:pointer}
+    button.secondary{background:#526574}button:disabled{opacity:.6}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+    .status{display:inline-block;padding:5px 9px;border-radius:14px;background:#edf2f5;font-size:12px;margin:5px 0}
+    .warning{background:#fff4df;color:#8a4b08}.success{background:#e4f5ed;color:#17643e}
+    .muted{color:#60717e;font-size:13px}.message{font-size:14px;margin:10px 0;white-space:pre-wrap}
+    .hidden{display:none}.record{border:1px solid #e1e7eb;padding:13px;border-radius:8px;margin:10px 0}
+    table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}
+    .table-wrap{overflow-x:auto}.pill{font-size:12px;background:#edf2f5;border-radius:12px;padding:4px 7px}
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>SEJU Health</h1>
+    <p>Staging Pharmacy Inventory — synthetic test environment only</p>
+    <span class="status warning">STAGING ONLY · DO NOT ENTER REAL PHARMACY STOCK</span>
+    <p class="muted">Inventory changes are recorded against your authenticated pharmacist session. This page does not alter production data.</p>
+    <p id="identity" class="muted">Checking signed-in session…</p>
+    <button id="refresh" class="secondary" disabled>Refresh inventory</button>
+    <button id="logout" class="secondary" disabled>Sign out</button>
+    <div id="topMessage" class="message"></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="card">
+      <h2>Receive synthetic stock</h2>
+      <p class="muted">Choose a catalogue medicine, set its selling price and reorder threshold, then record a batch and quantity.</p>
+      <form id="stockForm">
+        <label for="medicine">Medicine</label>
+        <select id="medicine" required></select>
+        <div class="grid">
+          <div><label for="price">Selling price (UGX)</label><input id="price" type="number" min="0" step="0.01" value="4500" required></div>
+          <div><label for="reorder">Reorder level (units)</label><input id="reorder" type="number" min="0" step="1" value="5" required></div>
+          <div><label for="batch">Batch number</label><input id="batch" maxlength="100" placeholder="SEJU-TEST-BATCH-001" required></div>
+          <div><label for="expiry">Expiry date</label><input id="expiry" type="date" required></div>
+          <div><label for="quantity">Quantity received</label><input id="quantity" type="number" min="1" step="1" value="10" required></div>
+        </div>
+        <label for="reason">Reason / reference</label>
+        <input id="reason" maxlength="500" value="Synthetic staging inventory test" required>
+        <button id="receiveButton" type="submit">Save price and receive stock</button>
+      </form>
+      <div id="formMessage" class="message"></div>
+    </div>
+
+    <div class="card">
+      <h2>Current inventory</h2>
+      <div id="inventoryList"><p class="muted">Loading…</p></div>
+    </div>
+
+    <div class="card">
+      <h2>Recent stock movements</h2>
+      <div id="movementList"><p class="muted">Loading…</p></div>
+    </div>
+  </div>
+</div>
+<script>
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const el = id => document.getElementById(id);
+  let pharmacyId = null;
+  let staffRole = null;
+  let medicineRows = [];
+
+  function message(id, text, good=false) {
+    el(id).textContent = text;
+    el(id).className = "message" + (good ? " success" : "");
+  }
+  function safeCell(value) { return value === null || value === undefined || value === "" ? "—" : String(value); }
+  function makeTable(headers, rows) {
+    if (!rows.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No records yet.";
+      return empty;
+    }
+    const table = document.createElement("table");
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    headers.forEach(h => { const th=document.createElement("th"); th.textContent=h; hr.appendChild(th); });
+    thead.appendChild(hr); table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    rows.forEach(row => {
+      const tr=document.createElement("tr");
+      row.forEach(value => { const td=document.createElement("td"); td.textContent=safeCell(value); tr.appendChild(td); });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    const wrap=document.createElement("div"); wrap.className="table-wrap"; wrap.appendChild(table); return wrap;
+  }
+
+  async function initialise() {
+    const { data: sessionData, error: sessionError } = await client.auth.getSession();
+    const session = sessionData && sessionData.session;
+    if (sessionError || !session) {
+      el("identity").textContent = "No active sign-in found. Sign in through the main pharmacist portal first.";
+      message("topMessage", "Open the pharmacist portal, sign in, then open this inventory page in the same browser.");
+      return;
+    }
+    const { data: userData, error: userError } = await client.auth.getUser();
+    if (userError || !userData.user) {
+      message("topMessage", "Could not verify the signed-in user. Please sign in again through the pharmacist portal.");
+      return;
+    }
+    const { data: membership, error: memberError } = await client.from("pharmacy_staff")
+      .select("pharmacy_id, role").eq("id", userData.user.id).maybeSingle();
+    if (memberError || !membership) {
+      message("topMessage", "No pharmacy staff membership was found for this account.");
+      return;
+    }
+    pharmacyId = membership.pharmacy_id;
+    staffRole = membership.role;
+    const { data: pharmacy, error: pharmacyError } = await client.from("pharmacies")
+      .select("name, district").eq("id", pharmacyId).maybeSingle();
+    if (pharmacyError || !pharmacy) {
+      message("topMessage", "Could not load your assigned pharmacy.");
+      return;
+    }
+    el("identity").textContent = "Signed in as: " + userData.user.email + " · " + pharmacy.name + " · Role: " + staffRole;
+    el("app").classList.remove("hidden");
+    el("refresh").disabled = false;
+    el("logout").disabled = false;
+    await loadMedicines();
+    await refreshAll();
+  }
+
+  async function loadMedicines() {
+    const { data, error } = await client.from("medicines")
+      .select("id, generic_name, brand_name, strength, dosage_form, category")
+      .order("generic_name", { ascending: true });
+    if (error) { message("topMessage", "Could not load medicine catalogue: " + error.message); return; }
+    medicineRows = data || [];
+    const select = el("medicine");
+    select.replaceChildren();
+    medicineRows.forEach(m => {
+      const option=document.createElement("option");
+      option.value=m.id;
+      const title=[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ");
+      option.textContent=title+" · "+m.id.slice(0,8);
+      select.appendChild(option);
+    });
+    if (!medicineRows.length) message("topMessage", "No medicines are available in the staging catalogue.");
+  }
+
+  async function refreshAll() {
+    if (!pharmacyId) return;
+    await loadInventory();
+    await loadMovements();
+  }
+
+  async function loadInventory() {
+    const { data: inventory, error } = await client.from("pharmacy_inventory")
+      .select("id, medicine_id, selling_price, reorder_level, is_active, updated_at")
+      .eq("pharmacy_id", pharmacyId).order("updated_at", {ascending:false});
+    if (error) { el("inventoryList").textContent="Inventory could not be loaded: "+error.message; return; }
+    if (!inventory || !inventory.length) { el("inventoryList").innerHTML='<p class="muted">No inventory records yet. Use the form above to add clearly synthetic staging stock.</p>'; return; }
+    const ids=inventory.map(x=>x.medicine_id);
+    const { data: meds, error: medError }=await client.from("medicines")
+      .select("id,generic_name,brand_name,strength,dosage_form").in("id",ids);
+    if (medError) { el("inventoryList").textContent="Medicine details unavailable: "+medError.message; return; }
+    const names=new Map((meds||[]).map(m=>[m.id,[m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" / ")]));
+    const inventoryIds=inventory.map(x=>x.id);
+    const { data: batches, error: batchError }=await client.from("inventory_batches")
+      .select("inventory_id,batch_number,expiry_date,quantity_on_hand").in("inventory_id",inventoryIds)
+      .order("expiry_date",{ascending:true});
+    if (batchError) { el("inventoryList").textContent="Batch details unavailable: "+batchError.message; return; }
+    const totals=new Map();
+    (batches||[]).forEach(b=>totals.set(b.inventory_id,(totals.get(b.inventory_id)||0)+b.quantity_on_hand));
+    const records=inventory.map(i=>[
+      names.get(i.medicine_id)||i.medicine_id,
+      "UGX "+Number(i.selling_price||0).toLocaleString(),
+      i.reorder_level,
+      totals.get(i.id)||0,
+      (batches||[]).filter(b=>b.inventory_id===i.id).map(b=>b.batch_number+" · "+b.quantity_on_hand+" units · exp "+b.expiry_date).join("\n")||"No batches",
+      i.is_active?"Active":"Inactive"
+    ]);
+    const node=makeTable(["Medicine","Price","Reorder at","Total units","Batches","Status"],records);
+    el("inventoryList").replaceChildren(node);
+  }
+
+  async function loadMovements() {
+    const { data: inventory, error: invError }=await client.from("pharmacy_inventory")
+      .select("id").eq("pharmacy_id",pharmacyId);
+    if (invError) { el("movementList").textContent="Could not load inventory scope: "+invError.message; return; }
+    if (!inventory || !inventory.length) { el("movementList").innerHTML='<p class="muted">No stock movements yet.</p>'; return; }
+    const ids=inventory.map(x=>x.id);
+    const { data: movements, error }=await client.from("inventory_movements")
+      .select("created_at,movement_type,quantity_change,reason,inventory_id,batch_id")
+      .in("inventory_id",ids).order("created_at",{ascending:false}).limit(30);
+    if (error) { el("movementList").textContent="Could not load movements: "+error.message; return; }
+    const rows=(movements||[]).map(m=>[
+      new Date(m.created_at).toLocaleString(),m.movement_type,
+      (m.quantity_change>0?"+":"")+m.quantity_change,m.reason,m.batch_id
+    ]);
+    const node=makeTable(["When","Movement","Change","Reason","Batch ID"],rows);
+    el("movementList").replaceChildren(node);
+  }
+
+  el("stockForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!pharmacyId) return;
+    const button=el("receiveButton");
+    const medicineId=el("medicine").value;
+    const price=Number(el("price").value);
+    const reorder=Number(el("reorder").value);
+    const quantity=Number(el("quantity").value);
+    const batch=el("batch").value.trim();
+    const expiry=el("expiry").value;
+    const reason=el("reason").value.trim();
+    if (!medicineId || !Number.isFinite(price) || price<0 || !Number.isInteger(reorder) || reorder<0 ||
+        !Number.isInteger(quantity) || quantity<=0 || !batch || !expiry || reason.length<3) {
+      message("formMessage","Please check all fields. Quantity must be a positive whole number and reorder level cannot be negative.");
+      return;
+    }
+    if (new Date(expiry+"T00:00:00") < new Date(new Date().toDateString())) {
+      message("formMessage","Expiry date cannot be in the past."); return;
+    }
+    if (!window.confirm("STAGING TEST ONLY: save this synthetic price and receive "+quantity+" units into the selected pharmacy batch? No real stock or customer order will be changed.")) return;
+    button.disabled=true; button.textContent="Saving…";
+    message("formMessage","Saving price settings and stock receipt in one database transaction…");
+    const { error: transactionError }=await client.rpc("receive_inventory_stock_with_details",{
+      p_pharmacy_id:pharmacyId,
+      p_medicine_id:medicineId,
+      p_selling_price:price,
+      p_reorder_level:reorder,
+      p_batch_number:batch,
+      p_expiry_date:expiry,
+      p_quantity:quantity,
+      p_reason:reason
+    });
+    button.disabled=false; button.textContent="Save price and receive stock";
+    if (transactionError) {
+      message("formMessage","The inventory transaction failed and was rolled back: "+transactionError.message+"\\nPlease refresh inventory before trying again.");
+      await refreshAll(); return;
+    }
+    message("formMessage","Success: synthetic stock receipt recorded. "+quantity+" units were added to batch "+batch+".",true);
+    el("stockForm").reset();
+    el("price").value="4500"; el("reorder").value="5"; el("quantity").value="10";
+    el("reason").value="Synthetic staging inventory test";
+    await refreshAll();
+  });
+
+  el("refresh").addEventListener("click",refreshAll);
+  el("logout").addEventListener("click",async()=>{await client.auth.signOut();el("app").classList.add("hidden");el("identity").textContent="Signed out.";message("topMessage","Please sign in again through the main pharmacist portal.");});
+  client.auth.onAuthStateChange((_event,session)=>{if(!session){el("app").classList.add("hidden");el("identity").textContent="No active session."; }});
+  initialise();
+</script>
+</body>
+</html>
