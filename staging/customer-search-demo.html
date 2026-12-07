@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="SEJU Health synthetic staging demonstration of medicine availability search.">
-  <title>SEJU Health | Synthetic Medicine Search Demo</title>
+  <meta name="description" content="SEJU Health isolated synthetic staging demonstration of medicine price comparison.">
+  <title>SEJU Health | Synthetic Price Comparison Demo</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     *{box-sizing:border-box}
@@ -23,10 +23,13 @@
     button{border:0;background:#087b70;color:#fff;font-weight:bold;cursor:pointer;margin-top:10px}
     button:disabled{opacity:.6;cursor:wait}
     .message{font-size:14px;margin-top:12px;white-space:pre-wrap}
+    .summary{background:#e8f5f2;border:1px solid #b8ded5;border-radius:9px;padding:14px;margin:14px 0}
+    .summary strong{color:#075e55}
     .result{border:1px solid #e1e7eb;border-radius:9px;padding:15px;margin:12px 0}
     .result h3{margin:0 0 8px;font-size:17px}
-    .price{font-size:20px;font-weight:bold;color:#087b70;margin:8px 0}
-    .tag{display:inline-block;background:#fff0d6;color:#854900;padding:6px 9px;border-radius:14px;font-size:12px;font-weight:bold}
+    .price{font-size:21px;font-weight:bold;color:#087b70;margin:8px 0}
+    .tag{display:inline-block;background:#fff0d6;color:#854900;padding:6px 9px;border-radius:14px;font-size:12px;font-weight:bold;margin:3px 4px 3px 0}
+    .best{background:#e4f5e9;color:#176534}
     .notice{background:#fff8e9;border-left:4px solid #b7791f;padding:12px;border-radius:6px;font-size:13px;color:#614515}
     a{color:#087b70}
     footer{font-size:12px;color:#60717e;text-align:center;padding:8px}
@@ -36,32 +39,34 @@
   <main class="container">
     <section class="card">
       <h1>SEJU Health</h1>
-      <p><strong>Positive medicine-search demonstration</strong></p>
-      <span class="status warning">SYNTHETIC STAGING TEST · NOT A REAL PHARMACY</span>
-      <p class="muted">This separate demonstration proves how a positive medicine-availability result can look. It uses one fictional pharmacy fixture and synthetic stock.</p>
-      <div class="notice"><strong>Important:</strong> The pharmacy shown here is explicitly unverified and is not a real SEJU Health partner. This page calls a separate staging-only database function. It is not the live customer search and must never be used to find or order real medicines.</div>
+      <p><strong>Medicine price-comparison demonstration</strong></p>
+      <span class="status warning">SYNTHETIC STAGING TEST · NOT REAL PHARMACIES</span>
+      <p class="muted">This isolated demonstration shows how SEJU Health could compare medicine prices across multiple pharmacy listings. It uses two fictional pharmacy fixtures and synthetic stock.</p>
+      <div class="notice"><strong>Important:</strong> Both pharmacies shown here are explicitly unverified and are not real SEJU Health partners. This page calls a separate staging-only database function. It is not the live customer search and must never be used to find or order real medicines.</div>
     </section>
 
     <section class="card">
-      <h2>Search synthetic test stock</h2>
+      <h2>Compare synthetic test prices</h2>
       <form id="searchForm">
         <label for="query">Medicine name, brand or strength</label>
         <input id="query" type="search" minlength="2" maxlength="100" placeholder="Try Synthetic Test Medicine" autocomplete="off" required>
-        <button id="searchButton" type="submit">Search demo stock</button>
+        <button id="searchButton" type="submit">Compare demo prices</button>
       </form>
       <div id="message" class="message" role="status" aria-live="polite"></div>
+      <div id="summary" aria-live="polite"></div>
       <div id="results" aria-live="polite"></div>
     </section>
 
     <section class="card">
       <h2>What this test proves</h2>
       <ul>
-        <li>The search can return a positive result.</li>
-        <li>Medicine name, pharmacy name, district and price can be displayed.</li>
-        <li>Prescription-required information is shown clearly.</li>
-        <li>The separate live customer search continues to exclude this unverified synthetic pharmacy.</li>
+        <li>The search can return multiple matching synthetic pharmacy listings.</li>
+        <li>Prices can be sorted from lowest to highest.</li>
+        <li>The lowest synthetic price and price differences can be highlighted.</li>
+        <li>Pharmacy name, district and prescription-required information are displayed.</li>
+        <li>The separate live customer search continues to exclude both unverified synthetic pharmacies.</li>
       </ul>
-      <p class="muted">This fixture currently contains one synthetic listing. It demonstrates a search result, not a multi-pharmacy price comparison.</p>
+      <p class="muted">The comparison uses fictional pharmacy records and test stock only. It is not evidence of real-world prices or availability.</p>
       <p><a href="customer-search.html">Open the separate customer search for verified pharmacies</a></p>
     </section>
 
@@ -83,6 +88,7 @@
     const queryInput = document.getElementById("query");
     const searchButton = document.getElementById("searchButton");
     const message = document.getElementById("message");
+    const summary = document.getElementById("summary");
     const results = document.getElementById("results");
 
     function addText(parent, tag, value, className) {
@@ -101,8 +107,34 @@
     }
 
     function renderResults(rows) {
+      summary.replaceChildren();
       results.replaceChildren();
-      rows.forEach(row => {
+      const sorted = rows.slice().sort((a, b) => {
+        const aPrice = Number(a.selling_price);
+        const bPrice = Number(b.selling_price);
+        if (!Number.isFinite(aPrice)) return 1;
+        if (!Number.isFinite(bPrice)) return -1;
+        return aPrice - bPrice;
+      });
+      const prices = sorted.map(row => Number(row.selling_price)).filter(Number.isFinite);
+      const lowest = prices.length ? Math.min(...prices) : null;
+
+      if (lowest !== null && sorted.length > 1) {
+        const highest = Math.max(...prices);
+        const box = document.createElement("div");
+        box.className = "summary";
+        addText(box, "strong", "Lowest synthetic price: " + formatPrice(lowest));
+        addText(box, "p", "Difference between the lowest and highest listed synthetic prices: " + formatPrice(highest - lowest), "muted");
+        summary.appendChild(box);
+      } else if (lowest !== null) {
+        const box = document.createElement("div");
+        box.className = "summary";
+        addText(box, "strong", "Lowest listed synthetic price: " + formatPrice(lowest));
+        addText(box, "p", "Only one synthetic listing matched this search, so there is no price comparison yet.", "muted");
+        summary.appendChild(box);
+      }
+
+      sorted.forEach((row, index) => {
         const card = document.createElement("article");
         card.className = "result";
         const title = [row.generic_name, row.brand_name, row.strength, row.dosage_form]
@@ -111,6 +143,9 @@
         if (row.category) addText(card, "p", "Category: " + row.category, "muted");
         addText(card, "p", formatPrice(row.selling_price), "price");
         addText(card, "p", row.pharmacy_name + (row.district ? " · " + row.district : ""));
+        if (index === 0 && lowest !== null) {
+          addText(card, "span", "LOWEST SYNTHETIC PRICE", "tag best");
+        }
         addText(card, "span", "SYNTHETIC TEST LISTING · NOT A REAL PARTNER", "tag");
         if (row.requires_prescription) {
           addText(card, "p", "Prescription required — pharmacist verification is necessary before supply.", "notice");
@@ -124,13 +159,14 @@
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const query = queryInput.value.trim();
+      summary.replaceChildren();
       results.replaceChildren();
       if (query.length < 2 || query.length > 100) {
         message.textContent = "Enter at least 2 characters and no more than 100.";
         return;
       }
       searchButton.disabled = true;
-      searchButton.textContent = "Searching demo stock…";
+      searchButton.textContent = "Comparing demo prices…";
       message.textContent = "Checking isolated synthetic staging data…";
       try {
         const { data, error } = await client.rpc("search_staging_demo_medicine_availability", {
@@ -145,13 +181,13 @@
           message.textContent = "No matching synthetic test listing was found. Try Synthetic Test Medicine.";
           return;
         }
-        message.textContent = rows.length + " synthetic test listing(s). This is not a real pharmacy availability result.";
+        message.textContent = rows.length + " synthetic pharmacy listing(s), sorted by price from lowest to highest. These are not real pharmacy availability results.";
         renderResults(rows);
       } catch (error) {
         message.textContent = "The demonstration search is temporarily unavailable. Please try again later.";
       } finally {
         searchButton.disabled = false;
-        searchButton.textContent = "Search demo stock";
+        searchButton.textContent = "Compare demo prices";
       }
     });
   </script>
