@@ -52,6 +52,7 @@
       <h2>Prescription Review</h2>
       <p id="userEmail"></p>
       <button id="refreshButton">Refresh prescriptions</button>
+      <button class="secondary" id="inventoryButton">Open pharmacy inventory</button>
       <button class="secondary" id="logoutButton">Sign out</button>
       <div class="message" id="dashboardMessage"></div>
       <div id="documents"></div>
@@ -395,6 +396,7 @@
 
     document.getElementById("loginButton").addEventListener("click", login);
     document.getElementById("refreshButton").addEventListener("click", loadDocuments);
+    document.getElementById("inventoryButton").addEventListener("click", () => { window.location.href = "inventory.html"; });
     document.getElementById("logoutButton").addEventListener("click", logout);
 
     client.auth.onAuthStateChange((_event, session) => {
