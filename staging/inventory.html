@@ -19,7 +19,7 @@
     .status{display:inline-block;padding:5px 9px;border-radius:14px;background:#edf2f5;font-size:12px;margin:5px 0}
     .warning{background:#fff4df;color:#8a4b08}.success{background:#e4f5ed;color:#17643e}
     .muted{color:#60717e;font-size:13px}.message{font-size:14px;margin:10px 0;white-space:pre-wrap}
-    .hidden{display:none}.record{border:1px solid #e1e7eb;padding:13px;border-radius:8px;margin:10px 0}
+    .hidden{display:none}.nav-link{display:block;text-align:center;padding:12px;margin:10px 0;border-radius:7px;background:#087b70;color:#fff;text-decoration:none;font-weight:bold}.record{border:1px solid #e1e7eb;padding:13px;border-radius:8px;margin:10px 0}
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}
     .table-wrap{overflow-x:auto}.pill{font-size:12px;background:#edf2f5;border-radius:12px;padding:4px 7px}
     .notice{background:#eef5f7;border-left:4px solid #087b70;padding:11px;border-radius:6px;font-size:13px;color:#405563}
@@ -37,6 +37,7 @@
     <button id="refresh" class="secondary" disabled>Refresh inventory</button>
     <button id="logout" class="secondary" disabled>Sign out</button>
     <div id="topMessage" class="message"></div>
+    <a id="ownerOverviewLink" class="nav-link hidden" href="owner-overview.html">Open pharmacy owner overview</a>
   </div>
 
   <div id="app" class="hidden">
@@ -234,6 +235,7 @@
     }
     el("identity").textContent = "Signed in as: " + userData.user.email + " · " + pharmacy.name + " · Role: " + staffRole;
     const canManageInventory = ["owner", "pharmacist"].includes(staffRole);
+    el("ownerOverviewLink").classList.toggle("hidden", !canManageInventory);
     ["receiveCard", "adjustmentCard", "conditionCard", "returnCard", "inspectionCard"].forEach(id => {
       el(id).classList.toggle("hidden", !canManageInventory);
     });
