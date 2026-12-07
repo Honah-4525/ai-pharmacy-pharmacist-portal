@@ -31,7 +31,7 @@
     <h1>SEJU Health</h1>
     <p>Staging Pharmacy Inventory — synthetic test environment only</p>
     <span class="status warning">STAGING ONLY · DO NOT ENTER REAL PHARMACY STOCK</span>
-    <p class="muted">Inventory changes are recorded against your authenticated pharmacist session. This page does not alter production data.</p>
+    <p class="muted">Permitted inventory changes are recorded against your authenticated staff session. This page does not alter production data.</p>
     <p id="identity" class="muted">Checking signed-in session…</p>
     <button id="refresh" class="secondary" disabled>Refresh inventory</button>
     <button id="logout" class="secondary" disabled>Sign out</button>
@@ -39,7 +39,8 @@
   </div>
 
   <div id="app" class="hidden">
-    <div class="card">
+    <div id="roleNotice" class="notice hidden"></div>
+    <div class="card" id="receiveCard">
       <h2>Receive synthetic stock</h2>
       <p class="muted">Choose a catalogue medicine, set its selling price and reorder threshold, then record a batch and quantity.</p>
       <form id="stockForm">
@@ -214,9 +215,14 @@
       return;
     }
     el("identity").textContent = "Signed in as: " + userData.user.email + " · " + pharmacy.name + " · Role: " + staffRole;
-    el("adjustmentCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
-    el("conditionCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
-    el("inspectionCard").classList.toggle("hidden", !["owner", "pharmacist"].includes(staffRole));
+    const canManageInventory = ["owner", "pharmacist"].includes(staffRole);
+    ["receiveCard", "adjustmentCard", "conditionCard", "returnCard", "inspectionCard"].forEach(id => {
+      el(id).classList.toggle("hidden", !canManageInventory);
+    });
+    if (!canManageInventory) {
+      el("roleNotice").textContent = "DISPENSER ACCESS — READ ONLY. You can view current inventory and stock movement history, but you cannot receive, adjust, or otherwise change stock records. Contact the owner or pharmacist for inventory changes.";
+      el("roleNotice").classList.remove("hidden");
+    }
     el("app").classList.remove("hidden");
     el("refresh").disabled = false;
     el("logout").disabled = false;
@@ -390,7 +396,10 @@
 
   el("returnForm").addEventListener("submit", async event=>{
     event.preventDefault();
-    if (!pharmacyId) return;
+    if (!pharmacyId || !["owner","pharmacist"].includes(staffRole)) {
+      message("returnMessage", "Only owners and pharmacists may record returned stock.");
+      return;
+    }
     const batchId=el("returnBatch").value;
     const quantity=Number(el("returnQuantity").value);
     const reason=el("returnReason").value.trim();
@@ -449,7 +458,10 @@
 
   el("stockForm").addEventListener("submit", async event => {
     event.preventDefault();
-    if (!pharmacyId) return;
+    if (!pharmacyId || !["owner","pharmacist"].includes(staffRole)) {
+      message("formMessage", "Only owners and pharmacists may receive stock or change inventory settings.");
+      return;
+    }
     const button=el("receiveButton");
     const medicineId=el("medicine").value;
     const price=Number(el("price").value);
