@@ -106,6 +106,42 @@
       <div id="conditionMessage" class="message"></div>
     </div>
 
+    <div class="card" id="returnCard">
+      <h2>Record returned stock — quarantine</h2>
+      <p class="notice">Returned units are recorded separately and do not increase available stock. Use synthetic staging data only. A pharmacist or owner must inspect each return before any restocking decision.</p>
+      <form id="returnForm">
+        <label for="returnBatch">Original batch</label>
+        <select id="returnBatch" required></select>
+        <label for="returnQuantity">Quantity returned</label>
+        <input id="returnQuantity" type="number" min="1" step="1" required>
+        <label for="returnReason">Return reason / reference</label>
+        <input id="returnReason" maxlength="500" placeholder="e.g. Synthetic customer return test" required>
+        <button id="returnButton" type="submit">Record return in quarantine</button>
+      </form>
+      <div id="returnMessage" class="message"></div>
+    </div>
+
+    <div class="card" id="inspectionCard">
+      <h2>Pharmacist return inspection</h2>
+      <p class="notice">Only owners and pharmacists can decide whether quarantined stock may be restocked, rejected, or disposed. Restocking is blocked for expired batches.</p>
+      <form id="inspectionForm">
+        <label for="inspectionReturn">Pending returned stock</label>
+        <select id="inspectionReturn" required></select>
+        <label for="inspectionDecision">Inspection decision</label>
+        <select id="inspectionDecision" required>
+          <option value="restock">Approve for restocking</option>
+          <option value="reject">Reject return</option>
+          <option value="dispose">Dispose of returned stock</option>
+        </select>
+        <label for="inspectionNotes">Inspection notes</label>
+        <input id="inspectionNotes" maxlength="1000" placeholder="Record the pharmacist's inspection findings" required>
+        <button id="inspectionButton" type="submit">Save inspection decision</button>
+      </form>
+      <div id="inspectionMessage" class="message"></div>
+      <h3>Return quarantine register</h3>
+      <div id="returnList"><p class="muted">Loading…</p></div>
+    </div>
+
     <div class="card">
       <h2>Recent stock movements</h2>
       <div id="movementList"><p class="muted">Loading…</p></div>
@@ -121,6 +157,7 @@
   let staffRole = null;
   let medicineRows = [];
   let batchRows = [];
+  let returnRows = [];
 
   function message(id, text, good=false) {
     el(id).textContent = text;
@@ -208,6 +245,7 @@
     if (!pharmacyId) return;
     await loadInventory();
     await loadMovements();
+    await loadReturns();
   }
 
   async function loadInventory() {
@@ -248,6 +286,22 @@
     if (!select) return;
     const previous=select.value;
     select.replaceChildren();
+    const returnSelect=el("returnBatch");
+    if (returnSelect) {
+      const previousReturn=returnSelect.value;
+      returnSelect.replaceChildren();
+      const returnPlaceholder=document.createElement("option");
+      returnPlaceholder.value="";
+      returnPlaceholder.textContent=batchRows.length?"Choose original batch":"No batches available";
+      returnSelect.appendChild(returnPlaceholder);
+      batchRows.forEach(b=>{
+        const option=document.createElement("option");
+        option.value=b.id;
+        option.textContent=b.medicine_name+" | "+b.batch_number+" | "+b.quantity_on_hand+" available";
+        returnSelect.appendChild(option);
+      });
+      if (batchRows.some(b=>b.id===previousReturn)) returnSelect.value=previousReturn;
+    }
     const conditionSelect=el("conditionBatch");
     const previousCondition=conditionSelect ? conditionSelect.value : "";
     if (conditionSelect) {
@@ -293,6 +347,104 @@
     const node=makeTable(["When","Movement","Change","Reason","Batch ID"],rows);
     el("movementList").replaceChildren(node);
   }
+
+
+  async function loadReturns() {
+    const { data, error } = await client.from("inventory_return_quarantine")
+      .select("id,batch_id,quantity,reason,status,received_at,inspection_notes,inspected_at")
+      .eq("pharmacy_id", pharmacyId)
+      .order("received_at", {ascending:false}).limit(100);
+    if (error) {
+      el("returnList").textContent="Could not load returned-stock register: "+error.message;
+      return;
+    }
+    returnRows=data||[];
+    const pending=returnRows.filter(r=>r.status==="pending_inspection");
+    const select=el("inspectionReturn");
+    const previous=select.value;
+    select.replaceChildren();
+    const placeholder=document.createElement("option");
+    placeholder.value="";
+    placeholder.textContent=pending.length?"Choose a pending return":"No pending returns";
+    select.appendChild(placeholder);
+    pending.forEach(r=>{
+      const batch=batchRows.find(b=>b.id===r.batch_id);
+      const option=document.createElement("option");
+      option.value=r.id;
+      option.textContent=(batch?batch.batch_number:"Batch "+r.batch_id.slice(0,8))+
+        " | "+r.quantity+" units | "+r.reason+" | received "+new Date(r.received_at).toLocaleString();
+      select.appendChild(option);
+    });
+    if (pending.some(r=>r.id===previous)) select.value=previous;
+    const rows=returnRows.map(r=>[
+      new Date(r.received_at).toLocaleString(),
+      batchRows.find(b=>b.id===r.batch_id)?.batch_number||r.batch_id,
+      r.quantity,r.reason,r.status,
+      r.inspected_at?new Date(r.inspected_at).toLocaleString():"—",
+      r.inspection_notes||"—"
+    ]);
+    const node=makeTable(["Received","Batch","Quantity","Return reason","Status","Inspected","Inspection notes"],rows);
+    el("returnList").replaceChildren(node);
+  }
+
+  el("returnForm").addEventListener("submit", async event=>{
+    event.preventDefault();
+    if (!pharmacyId) return;
+    const batchId=el("returnBatch").value;
+    const quantity=Number(el("returnQuantity").value);
+    const reason=el("returnReason").value.trim();
+    const selected=batchRows.find(b=>b.id===batchId);
+    if (!selected || !Number.isInteger(quantity) || quantity<=0 || reason.length<3) {
+      message("returnMessage","Choose a batch, enter a positive whole number, and provide a reason of at least 3 characters.");
+      return;
+    }
+    if (!window.confirm("STAGING TEST ONLY: record "+quantity+" returned units against "+selected.batch_number+"? They will be quarantined and will NOT increase available stock.")) return;
+    const button=el("returnButton");
+    button.disabled=true; button.textContent="Recording…";
+    const {data,error}=await client.rpc("record_inventory_return",{
+      p_pharmacy_id:pharmacyId,p_batch_id:batchId,p_quantity:quantity,p_reason:reason
+    });
+    button.disabled=false; button.textContent="Record return in quarantine";
+    if(error){
+      message("returnMessage","Return was not recorded: "+error.message);
+      await loadReturns(); return;
+    }
+    message("returnMessage","Success: returned units were placed in quarantine. Available stock was not increased. Return reference: "+data,true);
+    el("returnQuantity").value="";
+    el("returnReason").value="";
+    await loadReturns();
+  });
+
+  el("inspectionForm").addEventListener("submit", async event=>{
+    event.preventDefault();
+    if (!pharmacyId || !["owner","pharmacist"].includes(staffRole)) return;
+    const returnId=el("inspectionReturn").value;
+    const decision=el("inspectionDecision").value;
+    const notes=el("inspectionNotes").value.trim();
+    const selected=returnRows.find(r=>r.id===returnId && r.status==="pending_inspection");
+    if(!selected || !["restock","reject","dispose"].includes(decision) || notes.length<3){
+      message("inspectionMessage","Choose a pending return, a decision, and inspection notes of at least 3 characters.");
+      return;
+    }
+    const label={restock:"approve for restocking",reject:"reject",dispose:"dispose"}[decision];
+    if(!window.confirm("STAGING TEST ONLY: "+label+" the returned quantity of "+selected.quantity+" units? This decision will be recorded in the quarantine register.")) return;
+    const button=el("inspectionButton");
+    button.disabled=true; button.textContent="Saving decision…";
+    const {data,error}=await client.rpc("inspect_inventory_return",{
+      p_pharmacy_id:pharmacyId,p_return_id:returnId,p_decision:decision,p_inspection_notes:notes
+    });
+    button.disabled=false; button.textContent="Save inspection decision";
+    if(error){
+      message("inspectionMessage","Inspection decision was not saved: "+error.message);
+      await refreshAll(); return;
+    }
+    message("inspectionMessage",
+      decision==="restock"
+        ?"Success: return approved and added back to available stock. Movement reference: "+(data||"recorded")
+        :"Success: return marked "+(decision==="reject"?"rejected":"disposed")+". It was not added to available stock.",true);
+    el("inspectionNotes").value="";
+    await refreshAll();
+  });
 
   el("stockForm").addEventListener("submit", async event => {
     event.preventDefault();
@@ -414,6 +566,7 @@
     }
     message("conditionMessage","Success: "+quantity+" "+conditionLabel+" units were removed from batch "+selected.batch_number+" and recorded in the movement history.",true);
     el("conditionForm").reset();
+    el("conditionReason").value="";
     await refreshAll();
   });
 
