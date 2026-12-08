@@ -37,7 +37,8 @@ body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:12px;color
 <button id="applyOcrButton" type="button" disabled>Use confirmed values in inspection form</button>
 </div>
 <p class="capture-small">Privacy and safety: this first staging version does not upload or retain the photograph. OCR requires downloading the OCR engine and English language data when first used. Manual entry remains available if the image is unclear or OCR is unavailable.</p>
-</div>\n<div class="grid"><div><label for="batchNumber">Batch number</label><input id="batchNumber" maxlength="120" placeholder="Required when anything physically arrived"></div><div><label for="expiryDate">Expiry date</label><input id="expiryDate" type="date"></div></div>
+</div>
+<div class="grid"><div><label for="batchNumber">Batch number</label><input id="batchNumber" maxlength="120" placeholder="Required when anything physically arrived"></div><div><label for="expiryDate">Expiry date</label><input id="expiryDate" type="date"></div></div>
 <label for="rejectionReason">Rejection reason (required if rejected quantity is above zero)</label><textarea id="rejectionReason" maxlength="1000" placeholder="Describe damaged, short-dated or otherwise rejected units."></textarea>
 <label><input id="allowOverdelivery" type="checkbox" style="width:auto"> Authorise delivery above the remaining ordered quantity</label>
 <label for="overdeliveryReason">Overdelivery reason (required if authorising excess)</label><textarea id="overdeliveryReason" maxlength="1000" placeholder="Explain why the pharmacy is accepting inspection of an excess delivery."></textarea>
