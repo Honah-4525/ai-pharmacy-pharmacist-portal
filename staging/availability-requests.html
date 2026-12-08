@@ -146,8 +146,23 @@ async function loadRequests(){
 async function initialise(){
  const {data:s,error:se}=await client.auth.getSession(),session=s&&s.session;
  if(se||!session){el("identity").textContent="No active sign-in. Sign in through the main pharmacist portal, then open this page in the same browser.";el("requests").replaceChildren();el("refresh").disabled=true;return}
- const {data:u,error:ue}=await client.auth.getUser();
- if(ue||!u.user){el("identity").textContent="Unable to verify your signed-in account. Please sign in again.";return}
+ let {data:u,error:ue}=await client.auth.getUser();
+ if(ue||!u.user){
+  // A transient/expired access token can leave the local session present while
+  // the server-side user check fails. Refresh once, then retry verification.
+  const {data:refreshed,error:refreshError}=await client.auth.refreshSession();
+  if(!refreshError&&refreshed&&refreshed.session){
+   const retry=await client.auth.getUser();
+   u=retry.data;ue=retry.error;
+  }
+ }
+ if(ue||!u?.user){
+  const detail=ue?.message||"No user returned by Supabase";
+  el("identity").textContent="Account verification failed: "+detail+". Your session may need refreshing. Return to Inventory and reopen this page.";
+  el("requests").replaceChildren();
+  el("refresh").disabled=true;
+  return;
+ }
  const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();
  if(me||!m){el("identity").textContent="No pharmacy staff membership was found.";return}
  pharmacyId=m.pharmacy_id;staffRole=m.role;staffUserId=u.user.id;
