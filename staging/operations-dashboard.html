@@ -24,7 +24,7 @@ body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color
 </div>
 <div id="dashboard" hidden>
 <div class="card"><h2>Inventory health</h2><p class="muted">Available units exclude expired batches and quarantined returned stock. Retail value is an estimate based on current selling prices, not purchase cost, profit or accounting valuation.</p><div id="inventoryMetrics" class="grid"></div></div>
-<div class="card"><h2>Batch expiry exposure</h2><div id="expiry"></div></div>
+<div class="card"><h2>Batch expiry exposure</h2><div id="expiry"></div><p><a class="nav secondary" href="expiry-risk.html">Open detailed expiry risk report</a></p></div>
 <div class="card"><h2>Stock reconciliation</h2><p class="muted">Shows the latest 20 stocktake sessions. Variance is physical count minus the original system snapshot. An in-progress session does not change stock.</p><div id="stocktakeMetrics" class="grid"></div><div id="stocktakes" class="table-wrap"></div></div>
 <div class="card"><h2>Recent stock movement activity</h2><p class="muted">Latest 10 movement records for this pharmacy.</p><div id="movements" class="table-wrap"></div></div>
 <div class="card"><h2>Investigation & exception activity</h2><p class="muted">Append-only review events recorded by owners and pharmacists. Follow-up and resolved figures use the latest recorded action for each source among the latest 200 events; this is an audit summary, not an automated task or proof of wrongdoing.</p><div id="reviewMetrics" class="grid"></div><div id="reviews" class="table-wrap"></div><p><a class="nav secondary" href="exception-review.html">Open discrepancy & exception review</a></p></div>
