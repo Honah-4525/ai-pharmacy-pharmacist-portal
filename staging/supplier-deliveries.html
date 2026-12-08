@@ -101,7 +101,7 @@ el("lineForm").addEventListener("submit",async e=>{e.preventDefault();if(!canMan
 el("refresh").addEventListener("click",loadAll);el("logout").addEventListener("click",async()=>{const {error}=await client.auth.signOut();if(error){msg("topMessage","Sign-out failed: "+error.message);return;}el("app").classList.add("hidden");el("identity").textContent="Signed out.";});
 async function init(){
  let stage="starting";
- const timeout=setTimeout(()=>{el("identity").textContent="Session check is taking longer than expected.";msg("topMessage","Diagnostic: page JavaScript is running, but authentication did not finish within 15 seconds. Check that the Supabase client loaded and that this browser still has the staging portal session.");},15000);
+ const timeout=setTimeout(()=>{el("identity").textContent="Session check is taking longer than expected.";msg("topMessage","Diagnostic stage: "+stage+". This step has taken more than 15 seconds. Check the message above; do not repeat any stock action.");},15000);
  try{
   stage="checking Supabase client";
   if(!window.supabase||typeof window.supabase.createClient!=="function")throw new Error("Supabase JavaScript library did not load. Check internet connection or content blocking, then refresh.");
