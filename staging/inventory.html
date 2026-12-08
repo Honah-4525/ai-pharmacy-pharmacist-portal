@@ -174,38 +174,32 @@
   let staffUserId = null;
 
   function adjustmentStorageKey() {
-    return pharmacyId && staffUserId
-      ? "seju-staging-pending-adjustment:" + pharmacyId + ":" + staffUserId
-      : null;
+    return pharmacyId && staffUserId ? "seju-staging-pending-adjustment:" + pharmacyId + ":" + staffUserId : null;
   }
   function readPendingAdjustment() {
-    const key = adjustmentStorageKey();
-    if (!key) return null;
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_) {
-      return null;
-    }
+    const key=adjustmentStorageKey();
+    if(!key) return null;
+    try { const raw=localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
+    catch(_) { return null; }
   }
   function restorePendingAdjustment() {
-    const pending = readPendingAdjustment();
-    if (!pending || !pending.requestId) return;
-    if (pending.batchId) el("adjustBatch").value = pending.batchId;
-    if (Number.isInteger(pending.quantityChange)) el("quantityChange").value = String(pending.quantityChange);
-    if (typeof pending.reason === "string") el("adjustReason").value = pending.reason;
-    message("adjustMessage", "IMPORTANT: A previous adjustment has an unconfirmed result. Its original request is saved on this device. Restore/use the exact same batch, quantity and reason, then submit again to safely retrieve the original result. Do not create a different adjustment until this request is resolved.");
+    const pending=readPendingAdjustment();
+    if(!pending || !pending.requestId) return;
+    if(pending.batchId) el("adjustBatch").value=pending.batchId;
+    if(Number.isInteger(pending.quantityChange)) el("quantityChange").value=String(pending.quantityChange);
+    if(typeof pending.reason==="string") el("adjustReason").value=pending.reason;
+    message("adjustMessage","IMPORTANT: A previous adjustment has an unconfirmed result. Its original request is saved on this device. Use the exact same batch, quantity and reason, then submit again to safely retrieve the original result. Do not create a different adjustment until this request is resolved.");
   }
   function savePendingAdjustment(pending) {
-    const key = adjustmentStorageKey();
-    if (!key) throw new Error("Could not identify the signed-in pharmacy session.");
-    localStorage.setItem(key, JSON.stringify(pending));
+    const key=adjustmentStorageKey();
+    if(!key) throw new Error("Could not identify the signed-in pharmacy session.");
+    localStorage.setItem(key,JSON.stringify(pending));
   }
   function clearPendingAdjustment(requestId) {
-    const key = adjustmentStorageKey();
-    if (!key) return;
-    const existing = readPendingAdjustment();
-    if (existing && existing.requestId === requestId) localStorage.removeItem(key);
+    const key=adjustmentStorageKey();
+    if(!key) return;
+    const existing=readPendingAdjustment();
+    if(existing && existing.requestId===requestId) localStorage.removeItem(key);
   }
 
   function message(id, text, good=false) {
@@ -656,80 +650,97 @@
     const expiry=el("expiry").value;
     const reason=el("reason").value.trim();
     if (!medicineId || !Number.isFinite(price) || price<0 || !Number.isInteger(reorder) || reorder<0 ||
-        !Number.is  el("adjustForm").addEventListener("submit", async event => {
+        !Number.isInteger(quantity) || quantity<=0 || !batch || !expiry || reason.length<3) {
+      message("formMessage","Please check all fields. Quantity must be a positive whole number and reorder level cannot be negative.");
+      return;
+    }
+    if (new Date(expiry+"T00:00:00") < new Date(new Date().toDateString())) {
+      message("formMessage","Expiry date cannot be in the past."); return;
+    }
+    if (!window.confirm("STAGING TEST ONLY: save this synthetic price and receive "+quantity+" units into the selected pharmacy batch? No real stock or customer order will be changed.")) return;
+    button.disabled=true; button.textContent="Saving…";
+    message("formMessage","Saving price settings and stock receipt in one database transaction…");
+    const { error: transactionError }=await client.rpc("receive_inventory_stock_with_details",{
+      p_pharmacy_id:pharmacyId,
+      p_medicine_id:medicineId,
+      p_selling_price:price,
+      p_reorder_level:reorder,
+      p_batch_number:batch,
+      p_expiry_date:expiry,
+      p_quantity:quantity,
+      p_reason:reason
+    });
+    button.disabled=false; button.textContent="Save price and receive stock";
+    if (transactionError) {
+      message("formMessage","The inventory transaction failed and was rolled back: "+transactionError.message+"\\nPlease refresh inventory before trying again.");
+      await refreshAll(); return;
+    }
+    message("formMessage","Success: synthetic stock receipt recorded. "+quantity+" units were added to batch "+batch+".",true);
+    el("stockForm").reset();
+    el("price").value="4500"; el("reorder").value="5"; el("quantity").value="10";
+    el("reason").value="Synthetic staging inventory test";
+    await refreshAll();
+  });
+
+  el("adjustForm").addEventListener("submit", async event => {
     event.preventDefault();
-    if (adjustmentSubmissionInFlight) {
+    if(adjustmentSubmissionInFlight) {
       message("adjustMessage","An adjustment request is already being processed. Please wait.");
       return;
     }
-    adjustmentSubmissionInFlight = true;
+    adjustmentSubmissionInFlight=true;
     const button=el("adjustButton");
     button.disabled=true;
     button.textContent="Checking adjustment…";
     try {
-      if (!pharmacyId || !["owner","pharmacist"].includes(staffRole)) {
+      if(!pharmacyId || !["owner","pharmacist"].includes(staffRole)) {
         message("adjustMessage","Only owners and pharmacists may adjust stock.");
         return;
       }
       const batchId=el("adjustBatch").value;
       const quantityChange=Number(el("quantityChange").value);
       const reason=el("adjustReason").value.trim();
-      if (!batchId || !Number.isInteger(quantityChange) || quantityChange===0 || reason.length<3) {
+      if(!batchId || !Number.isInteger(quantityChange) || quantityChange===0 || reason.length<3) {
         message("adjustMessage","Choose a batch, enter a non-zero whole-number change, and provide a reason of at least 3 characters.");
         return;
       }
       const selected=batchRows.find(b=>b.id===batchId);
-      if (!selected) { message("adjustMessage","That batch is no longer available. Refresh inventory and try again."); return; }
-
-      const pending = readPendingAdjustment();
-      if (pending && (
-        pending.batchId !== batchId ||
-        pending.quantityChange !== quantityChange ||
-        pending.reason !== reason
-      )) {
-        message("adjustMessage","A previous adjustment still has an unconfirmed result. Do not submit a different adjustment. Restore the saved batch, quantity and reason shown after refresh, then retry that exact request first.");
+      if(!selected) { message("adjustMessage","That batch is no longer available. Refresh inventory and try again."); return; }
+      const pending=readPendingAdjustment();
+      if(pending && (pending.batchId!==batchId || pending.quantityChange!==quantityChange || pending.reason!==reason)) {
+        message("adjustMessage","A previous adjustment still has an unconfirmed result. Do not submit a different adjustment. Restore the saved batch, quantity and reason, then retry that exact request first.");
         return;
       }
-
-      if (!pending && selected.quantity_on_hand+quantityChange<0) {
+      if(!pending && selected.quantity_on_hand+quantityChange<0) {
         message("adjustMessage","This adjustment would make the batch stock negative. Check the physical count and try again.");
         return;
       }
       const direction=quantityChange>0?"increase":"decrease";
-      if (!window.confirm("STAGING TEST ONLY: "+direction+" batch "+selected.batch_number+" by "+Math.abs(quantityChange)+" units? The reason will be recorded in the audit history. No customer order or production stock will be changed.")) return;
-
-      let request = pending;
-      if (!request) {
-        if (!crypto || typeof crypto.randomUUID !== "function") {
+      if(!window.confirm("STAGING TEST ONLY: "+direction+" batch "+selected.batch_number+" by "+Math.abs(quantityChange)+" units? The reason will be recorded in the audit history. No customer order or production stock will be changed.")) return;
+      let request=pending;
+      if(!request) {
+        if(typeof crypto==="undefined" || typeof crypto.randomUUID!=="function") {
           message("adjustMessage","This browser cannot safely create a unique request ID. No adjustment was submitted. Please use an up-to-date browser.");
           return;
         }
-        request = {
-          requestId: crypto.randomUUID(),
-          batchId,
-          quantityChange,
-          reason,
-          createdAt: new Date().toISOString()
-        };
-        try {
-          savePendingAdjustment(request);
-        } catch (_) {
+        request={requestId:crypto.randomUUID(),batchId,quantityChange,reason,createdAt:new Date().toISOString()};
+        try { savePendingAdjustment(request); }
+        catch(_) {
           message("adjustMessage","This device could not save the adjustment request safely. No adjustment was submitted. Check browser storage settings and try again.");
           return;
         }
       }
-
       button.textContent="Recording…";
       message("adjustMessage","Submitting the adjustment with its saved request ID…");
-      const { data, error }=await client.rpc("adjust_inventory_batch",{
+      const {data,error}=await client.rpc("adjust_inventory_batch",{
         p_pharmacy_id:pharmacyId,
         p_batch_id:batchId,
         p_quantity_change:quantityChange,
         p_reason:reason,
         p_request_id:request.requestId
       });
-      if (error) {
-        message("adjustMessage","The result is unconfirmed. Your original request ID and details have been saved on this device. Refresh if needed, then retry the exact same batch, quantity and reason; the database will return the original movement if it already committed. Do not create a different adjustment yet. Server response: "+error.message);
+      if(error) {
+        message("adjustMessage","The result is unconfirmed. Your original request ID and details are saved on this device. Refresh if needed, then retry the exact same batch, quantity and reason; the database will return the original movement if it already committed. Do not create a different adjustment yet. Server response: "+error.message);
         await refreshAll();
         restorePendingAdjustment();
         return;
@@ -738,43 +749,12 @@
       message("adjustMessage","Success: batch "+selected.batch_number+" was adjusted by "+(quantityChange>0?"+":"")+quantityChange+" units. Movement reference: "+data,true);
       el("adjustForm").reset();
       await refreshAll();
-    } catch (e) {
+    } catch(e) {
       message("adjustMessage","The result is unconfirmed. Your saved request remains on this device. Refresh, restore the same batch, quantity and reason, then retry that exact request. Do not submit a different adjustment.");
       await refreshAll();
       restorePendingAdjustment();
     } finally {
-      adjustmentSubmissionInFlight = false;
-      button.disabled=false;
-      button.textContent="Record stock adjustment";
-    }
-  });
-     if (selected.quantity_on_hand+quantityChange<0) {
-        message("adjustMessage","This adjustment would make the batch stock negative. Check the physical count and try again.");
-        return;
-      }
-      const direction=quantityChange>0?"increase":"decrease";
-      if (!window.confirm("STAGING TEST ONLY: "+direction+" batch "+selected.batch_number+" by "+Math.abs(quantityChange)+" units? The reason will be recorded in the audit history. No customer order or production stock will be changed.")) return;
-      button.textContent="Recording…";
-      message("adjustMessage","Recording the batch adjustment…");
-      const { error }=await client.rpc("adjust_inventory_batch",{
-        p_pharmacy_id:pharmacyId,
-        p_batch_id:batchId,
-        p_quantity_change:quantityChange,
-        p_reason:reason
-      });
-      if (error) {
-        message("adjustMessage","The adjustment result could not be confirmed: "+error.message+" Refresh inventory and check the movement history before deciding whether to try again. Do not immediately resubmit.");
-        await refreshAll();
-        return;
-      }
-      message("adjustMessage","Success: batch "+selected.batch_number+" was adjusted by "+(quantityChange>0?"+":"")+quantityChange+" units.",true);
-      el("adjustForm").reset();
-      await refreshAll();
-    } catch (e) {
-      message("adjustMessage","The adjustment result could not be confirmed. Refresh inventory and check the movement history before attempting another adjustment. Do not immediately resubmit.");
-      await refreshAll();
-    } finally {
-      adjustmentSubmissionInFlight = false;
+      adjustmentSubmissionInFlight=false;
       button.disabled=false;
       button.textContent="Record stock adjustment";
     }
