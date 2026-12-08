@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEJU Health | Staging Stock Anomaly Signals</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}.container{max-width:1150px;margin:20px auto}.card{background:#fff;padding:18px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:24px}h2{font-size:19px;margin-top:0}.muted{color:#60717e;font-size:13px}.status{display:inline-block;padding:5px 9px;border-radius:14px;background:#fff4df;color:#8a4b08;font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.metric{border:1px solid #e1e7eb;border-radius:9px;padding:13px}.metric strong{display:block;font-size:22px;margin-top:7px}.message{font-size:14px;white-space:pre-wrap;margin:10px 0}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}.table-wrap{overflow-x:auto}button,.nav{display:inline-block;box-sizing:border-box;padding:12px 15px;margin:6px 6px 6px 0;border:0;border-radius:7px;background:#087b70;color:white;font-weight:bold;text-decoration:none;cursor:pointer}.secondary{background:#526574}button:disabled{opacity:.55;cursor:not-allowed}.signal{border:1px solid #e1e7eb;border-left:5px solid #c18a28;border-radius:8px;padding:12px;margin:9px 0}.signal strong{display:block;margin-bottom:5px}.empty{color:#17643e}
+</style></head><body><div class="container">
+<div class="card"><h1>SEJU Health</h1><p>Staging Stock Discrepancy & Anomaly Signals — synthetic test environment only</p><span class="status">STAGING ONLY · READ-ONLY · NO PRODUCTION DATA</span>
+<p class="muted">This page scans recent movement and stocktake records for patterns that may deserve human review. A signal is not proof of an error, theft, misconduct or duplicate transaction. It never changes stock, creates review events, or sends alerts.</p>
+<p id="identity" class="muted">Checking signed-in session…</p>
+<a class="nav secondary" href="owner-overview.html">Owner overview</a><a class="nav secondary" href="operations-dashboard.html">Operations dashboard</a><a class="nav secondary" href="exception-review.html">Discrepancy & exception review</a>
+<button id="refresh" disabled>Refresh signals</button><button id="export" class="secondary" disabled>Export signals CSV</button><div id="message" class="message"></div></div>
+<div id="app" hidden>
+<div class="card"><h2>Detection coverage</h2><p class="muted">The current demo checks the latest 500 stock movements and latest 100 stocktake sessions for this pharmacy. Older records outside those windows are not scanned.</p><div id="metrics" class="grid"></div></div>
+<div class="card"><h2>Review candidates</h2><p class="muted">Rules are deliberately conservative. Repeated adjustment patterns use the same batch, movement type, quantity, actor and reason within 10 minutes. Stocktake variances compare saved physical counts with their original snapshots. In-progress sessions older than 24 hours are shown for follow-up.</p><div id="signals"></div></div>
+<div class="card"><h2>What to do next</h2><p>Open the existing discrepancy & exception review page, select the relevant movement or stocktake source, investigate it and record a separate review note if needed. The original stock and audit records remain unchanged.</p><a class="nav" href="exception-review.html">Open discrepancy & exception review</a></div>
+</div></div>
+<script>
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_ANON_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY),el=id=>document.getElementById(id);
+let pharmacyId=null,signals=[],scanInfo={movements:0,sessions:0,lines:0};
+function node(tag,value,cls){const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n;}
+function metric(label,value,detail){const d=node("div",undefined,"metric");d.append(node("span",label,"muted"),node("strong",String(value)));if(detail)d.append(node("p",detail,"muted"));return d;}
+function csvCell(v){return '"'+String(v??"").replace(/"/g,'""')+'"';}
+function normal(v){return String(v??"").trim().replace(/\s+/g," ").toLowerCase();}
+function buildRepeatedAdjustments(rows){
+ const groups=new Map();
+ rows.filter(m=>String(m.movement_type||"").startsWith("adjustment")&&m.batch_id&&m.actor_user_id).forEach(m=>{
+  const key=[m.batch_id,m.movement_type,m.quantity_change,m.actor_user_id,normal(m.reason)].join("|");
+  if(!groups.has(key))groups.set(key,[]);groups.get(key).push(m);
+ });
+ const found=[];
+ groups.forEach(group=>{
+  group.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+  let cluster=[];
+  group.forEach(m=>{
+   if(cluster.length&&new Date(m.created_at)-new Date(cluster[cluster.length-1].created_at)>10*60*1000){if(cluster.length>1)found.push(cluster);cluster=[];}
+   cluster.push(m);
+  });
+  if(cluster.length>1)found.push(cluster);
+ });
+ return found.map(g=>({kind:"Repeated adjustment pattern",level:"REVIEW",time:g[g.length-1].created_at,detail:g.length+" matching adjustments on the same batch within 10 minutes; "+g[0].movement_type+" "+g[0].quantity_change+" units. Compare source records before deciding whether this was a retry or legitimate repeated work.",source:g.map(x=>x.id).join("; "),ids:g.map(x=>x.id)}));
+}
+function buildVarianceSignals(sessions,lines){
+ const found=[];
+ sessions.forEach(s=>{
+  const own=lines.filter(x=>x.session_id===s.id&&x.counted_quantity!==null),changed=own.filter(x=>Number(x.counted_quantity)!==Number(x.system_quantity));
+  if(!changed.length)return;
+  const net=changed.reduce((n,x)=>n+Number(x.counted_quantity)-Number(x.system_quantity),0);
+  const abs=changed.reduce((n,x)=>n+Math.abs(Number(x.counted_quantity)-Number(x.system_quantity)),0);
+  found.push({kind:"Stocktake count variance",level:"REVIEW",time:s.started_at,detail:changed.length+" batch line(s) differ from the original snapshot; net variance "+(net>0?"+":"")+net+" units; absolute variance "+abs+" units. Check the count notes and approval history.",source:s.id,ids:[s.id]});
+ });
+ return found;
+}
+function buildStaleSignals(sessions){
+ const cutoff=Date.now()-24*60*60*1000;
+ return sessions.filter(s=>s.status==="in_progress"&&new Date(s.started_at).getTime()<cutoff).map(s=>({kind:"Older in-progress stocktake",level:"FOLLOW UP",time:s.started_at,detail:"This stocktake has remained in progress for more than 24 hours. Confirm whether it is intentionally paused or needs an authorised next step; do not approve it solely because it is old.",source:s.id,ids:[s.id]}));
+}
+function render(){
+ signals.sort((a,b)=>new Date(b.time)-new Date(a.time));
+ const m=el("metrics");m.replaceChildren(metric("Signals found",signals.length,"Review candidates only"),metric("Movements scanned",scanInfo.movements,"Latest 500 available"),metric("Stocktake sessions scanned",scanInfo.sessions,"Latest 100"),metric("Count lines scanned",scanInfo.lines,"Lines belonging to loaded sessions"));
+ const box=el("signals");box.replaceChildren();
+ if(!signals.length){box.append(node("p","No review candidates were detected in the records scanned.","empty"));return;}
+ signals.forEach(s=>{const d=node("div",undefined,"signal");d.append(node("strong",s.kind+" · "+s.level),node("p",s.detail),node("p","Recorded: "+new Date(s.time).toLocaleString()+" · Source ID(s): "+s.source,"muted"));box.append(d);});
+}
+async function refresh(){
+ el("refresh").disabled=true;el("export").disabled=true;el("message").textContent="Scanning recent pharmacy records…";
+ try{
+  const ir=await client.from("pharmacy_inventory").select("id").eq("pharmacy_id",pharmacyId);if(ir.error)throw ir.error;
+  const ids=(ir.data||[]).map(x=>x.id);let movements=[],sessions=[],lines=[];
+  if(ids.length){const mr=await client.from("inventory_movements").select("id,batch_id,movement_type,quantity_change,reason,actor_user_id,created_at").in("inventory_id",ids).order("created_at",{ascending:false}).limit(500);if(mr.error)throw mr.error;movements=mr.data||[];}
+  const sr=await client.from("inventory_stocktake_sessions").select("id,status,started_at,approved_at").eq("pharmacy_id",pharmacyId).order("started_at",{ascending:false}).limit(100);if(sr.error)throw sr.error;sessions=sr.data||[];
+  const sessionIds=sessions.map(x=>x.id);if(sessionIds.length){const lr=await client.from("inventory_stocktake_lines").select("id,session_id,system_quantity,counted_quantity").eq("pharmacy_id",pharmacyId).in("session_id",sessionIds);if(lr.error)throw lr.error;lines=lr.data||[];}
+  scanInfo={movements:movements.length,sessions:sessions.length,lines:lines.length};
+  signals=[...buildRepeatedAdjustments(movements),...buildVarianceSignals(sessions,lines),...buildStaleSignals(sessions)];
+  render();el("export").disabled=false;el("message").textContent="Scan complete. Read-only checks only; no records were changed or notifications sent.";
+ }catch(e){el("message").textContent="Could not complete anomaly scan: "+(e.message||String(e))+". No data was changed.";}
+ finally{el("refresh").disabled=false;}
+}
+function exportCsv(){
+ const rows=[["Signal type","Level","Recorded at","Details","Source IDs"],...signals.map(s=>[s.kind,s.level,s.time,s.detail,s.source])];
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="seju-staging-stock-anomaly-signals.csv";document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+}
+async function initialise(){
+ const {data:s,error:se}=await client.auth.getSession();if(se||!s?.session){el("identity").textContent="No active sign-in. Sign in through the main pharmacist portal, then reopen this page in the same browser.";return;}
+ const {data:u,error:ue}=await client.auth.getUser();if(ue||!u.user){el("identity").textContent="Unable to verify the signed-in account.";return;}
+ const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();if(me||!m){el("identity").textContent="No pharmacy staff membership found.";return;}
+ if(!["owner","pharmacist"].includes(m.role)){el("identity").textContent="Access restricted to pharmacy owners and pharmacists.";return;}
+ pharmacyId=m.pharmacy_id;const {data:p,error:pe}=await client.from("pharmacies").select("name,district").eq("id",pharmacyId).maybeSingle();if(pe||!p){el("identity").textContent="Could not load assigned pharmacy.";return;}
+ el("identity").textContent="Signed in as: "+u.user.email+" · "+p.name+" · Role: "+m.role+" · "+(p.district||"");el("app").hidden=false;el("refresh").disabled=false;await refresh();
+}
+el("refresh").addEventListener("click",refresh);el("export").addEventListener("click",exportCsv);
+client.auth.onAuthStateChange((_event,s)=>{if(!s){el("app").hidden=true;el("identity").textContent="Signed out.";el("refresh").disabled=true;}});
+initialise();
+</script></body></html>
