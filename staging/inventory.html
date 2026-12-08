@@ -41,6 +41,7 @@
     <a id="stocktakeLink" class="nav-link hidden" href="stocktake.html">Open stock reconciliation</a>
     <a id="supplierCreditsLink" class="nav-link hidden" href="supplier-credits.html">Open supplier credit notes</a>
     <a id="supplierManagementLink" class="nav-link hidden" href="suppliers.html">Open supplier management</a>
+    <a id="availabilityRequestsLink" class="nav-link hidden" href="availability-requests.html">Open medicine availability requests</a>
   </div>
 
   <div id="app" class="hidden">
@@ -273,6 +274,7 @@
     el("ownerOverviewLink").classList.toggle("hidden", !canManageInventory);
     el("supplierCreditsLink").classList.toggle("hidden", !canManageInventory);
     el("supplierManagementLink").classList.toggle("hidden", !canManageInventory);
+    el("availabilityRequestsLink").classList.remove("hidden");
     ["receiveCard", "adjustmentCard", "conditionCard", "returnCard", "inspectionCard"].forEach(id => {
       el(id).classList.toggle("hidden", !canManageInventory);
     });
