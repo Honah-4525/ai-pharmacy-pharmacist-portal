@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEJU Health | Supplier Credit Notes</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root{color-scheme:light}
+    body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}
+    .container{max-width:1050px;margin:20px auto}
+    .card{background:#fff;padding:20px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+    h1{color:#087b70;font-size:24px}h2{font-size:19px;margin-top:0}h3{font-size:16px}
+    label{display:block;font-weight:bold;margin:12px 0 5px}
+    input,select,textarea,button{width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:7px;font-size:15px}
+    input,select,textarea{border:1px solid #ccd5dc;background:white;color:#172b3a}
+    textarea{min-height:75px;resize:vertical;font-family:inherit}
+    button{background:#087b70;color:white;border:0;font-weight:bold;cursor:pointer}
+    button.secondary{background:#526574}button.danger{background:#a83232}
+    button:disabled{opacity:.6;cursor:wait}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+    .status{display:inline-block;padding:5px 9px;border-radius:14px;background:#edf2f5;font-size:12px;margin:5px 0}
+    .warning{background:#fff4df;color:#8a4b08}.success{background:#e4f5ed;color:#17643e}
+    .muted{color:#60717e;font-size:13px}.message{font-size:14px;margin:10px 0;white-space:pre-wrap}
+    .hidden{display:none}.nav-link{display:inline-block;text-align:center;padding:11px 14px;margin:8px 8px 4px 0;border-radius:7px;background:#087b70;color:#fff;text-decoration:none;font-weight:bold}
+    .record{border:1px solid #e1e7eb;padding:14px;border-radius:8px;margin:10px 0}
+    .record p{margin:7px 0;overflow-wrap:anywhere}
+    .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}
+    .notice{background:#eef5f7;border-left:4px solid #087b70;padding:11px;border-radius:6px;font-size:13px;color:#405563}
+    .balance{font-size:18px;font-weight:bold;color:#087b70;margin:8px 0}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{width:auto;min-width:150px}
+    @media(max-width:560px){body{padding:10px}.card{padding:15px}.actions button{width:100%}}
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>SEJU Health</h1>
+    <h2>Supplier credit notes</h2>
+    <p class="muted">Staging pharmacy finance workflow · UGX only</p>
+    <span class="status warning">STAGING ONLY · SYNTHETIC TEST ENVIRONMENT</span>
+    <p class="notice">This register records supplier credit requests, official credit-note issuance, allocations and cancellations. A requested credit is not money received. Only an officially issued credit note can be allocated. This page does not process payments or change inventory.</p>
+    <p id="identity" class="muted">Checking signed-in session…</p>
+    <div class="actions">
+      <button id="refresh" class="secondary" type="button" disabled>Refresh records</button>
+      <button id="logout" class="secondary" type="button" disabled>Sign out</button>
+    </div>
+    <p id="topMessage" class="message" aria-live="polite"></p>
+    <a class="nav-link" href="inventory.html">Pharmacy inventory</a>
+    <a class="nav-link" href="owner-overview.html">Owner overview</a>
+  </div>
+
+  <div id="app" class="hidden">
+    <div id="roleNotice" class="notice hidden"></div>
+
+    <div class="card" id="requestCard">
+      <h2>1. Record a supplier credit request</h2>
+      <p class="muted">Record the amount being requested from the supplier. This does not confirm that the supplier has issued a credit note.</p>
+      <form id="requestForm">
+        <label for="requestSupplier">Supplier</label>
+        <select id="requestSupplier" required></select>
+        <div class="grid">
+          <div>
+            <label for="requestedAmount">Requested amount (UGX)</label>
+            <input id="requestedAmount" type="number" min="1" step="1" inputmode="numeric" required>
+          </div>
+          <div>
+            <label for="requestReference">Request reference (optional)</label>
+            <input id="requestReference" maxlength="200" placeholder="Supplier email, letter or claim reference">
+          </div>
+        </div>
+        <label for="requestNote">Reason / supporting reference</label>
+        <textarea id="requestNote" maxlength="1000" required placeholder="Explain the supplier credit request. Do not enter patient information."></textarea>
+        <button id="requestButton" type="submit">Save credit request</button>
+      </form>
+      <p id="requestMessage" class="message" aria-live="polite"></p>
+    </div>
+
+    <div class="card" id="issueCard">
+      <h2>2. Record official credit-note issuance</h2>
+      <p class="notice">Enter the supplier's official credit-note reference and issued amount. The reference is recorded as text; this page does not upload or store an evidence document.</p>
+      <form id="issueForm">
+        <label for="issueCreditNote">Requested credit awaiting issuance</label>
+        <select id="issueCreditNote" required></select>
+        <div class="grid">
+          <div>
+            <label for="issuedAmount">Issued amount (UGX)</label>
+            <input id="issuedAmount" type="number" min="1" step="1" inputmode="numeric" required>
+          </div>
+          <div>
+            <label for="officialReference">Official credit-note reference</label>
+            <input id="officialReference" minlength="2" maxlength="200" required>
+          </div>
+        </div>
+        <label for="issueNote">Issuance note / evidence description</label>
+        <textarea id="issueNote" maxlength="1000" required placeholder="Describe the supplier-issued credit note and where its evidence can be checked."></textarea>
+        <button id="issueButton" type="submit">Record official issuance</button>
+      </form>
+      <p id="issueMessage" class="message" aria-live="polite"></p>
+    </div>
+
+    <div class="card" id="allocationCard">
+      <h2>3. Allocate an issued credit note</h2>
+      <p class="muted">Choose a discrepancy belonging to the same supplier. The database independently checks supplier matching and the remaining balance.</p>
+      <form id="allocationForm">
+        <label for="allocationCreditNote">Issued credit note</label>
+        <select id="allocationCreditNote" required></select>
+        <p id="availableBalance" class="balance">Available balance: —</p>
+        <label for="allocationDiscrepancy">Supplier discrepancy</label>
+        <select id="allocationDiscrepancy" required></select>
+        <div class="grid">
+          <div>
+            <label for="allocationAmount">Allocation amount (UGX)</label>
+            <input id="allocationAmount" type="number" min="1" step="1" inputmode="numeric" required>
+          </div>
+        </div>
+        <label for="allocationNote">Allocation reason</label>
+        <textarea id="allocationNote" maxlength="1000" required placeholder="Explain which supplier credit is being applied to this discrepancy."></textarea>
+        <button id="allocationButton" type="submit">Allocate credit</button>
+      </form>
+      <p id="allocationMessage" class="message" aria-live="polite"></p>
+    </div>
+
+    <div class="card">
+      <h2>4. Credit-note register</h2>
+      <p class="muted">Requested amount, officially issued amount, active allocations and remaining unallocated balance.</p>
+      <div id="creditNoteList"><p class="muted">Loading…</p></div>
+    </div>
+
+    <div class="card">
+      <h2>5. Allocation history</h2>
+      <p class="muted">Cancelled allocations remain visible for audit purposes. Cancelling an allocation restores its amount to the available balance; it does not cancel the supplier's credit note.</p>
+      <div id="allocationList"><p class="muted">Loading…</p></div>
+    </div>
+
+    <div class="card">
+      <h2>6. Financial audit history</h2>
+      <div id="eventList"><p class="muted">Loading…</p></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const el = id => document.getElementById(id);
+
+  let pharmacyId = null;
+  let staffRole = null;
+  let suppliers = [];
+  let creditNotes = [];
+  let allocations = [];
+  let discrepancies = [];
+  let discrepancySupplierById = new Map();
+  let events = [];
+  let canManage = false;
+
+  function message(id, text, success=false) {
+    const node = el(id);
+    node.textContent = text || "";
+    node.className = "message" + (success ? " success" : "");
+  }
+
+  function money(value) {
+    const amount = Number(value || 0);
+    return "UGX " + amount.toLocaleString("en-UG");
+  }
+
+  function dateText(value) {
+    return value ? new Date(value).toLocaleString() : "—";
+  }
+
+  function addText(parent, tag, text, className) {
+    const node = document.createElement(tag);
+    node.textContent = text ?? "—";
+    if (className) node.className = className;
+    parent.appendChild(node);
+    return node;
+  }
+
+  function makeTable(headers, rows) {
+    const table = document.createElement("table");
+    const thead = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    headers.forEach(label => addText(headerRow, "th", label));
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    rows.forEach(values => {
+      const row = document.createElement("tr");
+      values.forEach(value => addText(row, "td", value));
+      tbody.appendChild(row);
+    });
+    table.appendChild(tbody);
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function activeAllocatedAmount(creditNoteId) {
+    return allocations
+      .filter(a => a.credit_note_id === creditNoteId && a.status === "allocated")
+      .reduce((sum, a) => sum + Number(a.amount_ugx || 0), 0);
+  }
+
+  function availableBalance(note) {
+    if (note.status !== "issued" || note.issued_amount_ugx == null) return 0;
+    return Number(note.issued_amount_ugx) - activeAllocatedAmount(note.id);
+  }
+
+  function supplierName(id) {
+    return suppliers.find(s => s.id === id)?.supplier_name || "Supplier unavailable";
+  }
+
+  function renderSupplierSelect() {
+    const select = el("requestSupplier");
+    const previous = select.value;
+    select.replaceChildren();
+    addText(select, "option", "Choose a supplier");
+    select.options[0].value = "";
+    suppliers.filter(s => s.is_active).forEach(s => {
+      const option = document.createElement("option");
+      option.value = s.id;
+      option.textContent = s.supplier_name;
+      select.appendChild(option);
+    });
+    if (suppliers.some(s => s.id === previous && s.is_active)) select.value = previous;
+  }
+
+  function renderCreditNoteSelects() {
+    const issueSelect = el("issueCreditNote");
+    const allocationSelect = el("allocationCreditNote");
+    const previousIssue = issueSelect.value;
+    const previousAllocation = allocationSelect.value;
+
+    issueSelect.replaceChildren();
+    const issuePlaceholder = document.createElement("option");
+    issuePlaceholder.value = "";
+    issuePlaceholder.textContent = "Choose a requested credit note";
+    issueSelect.appendChild(issuePlaceholder);
+
+    creditNotes.filter(n => n.status === "requested").forEach(n => {
+      const option = document.createElement("option");
+      option.value = n.id;
+      option.textContent = supplierName(n.supplier_id) + " · Requested " + money(n.requested_amount_ugx) + " · " + dateText(n.requested_at);
+      issueSelect.appendChild(option);
+    });
+    if (creditNotes.some(n => n.id === previousIssue && n.status === "requested")) issueSelect.value = previousIssue;
+
+    allocationSelect.replaceChildren();
+    const allocationPlaceholder = document.createElement("option");
+    allocationPlaceholder.value = "";
+    allocationPlaceholder.textContent = "Choose an issued credit note";
+    allocationSelect.appendChild(allocationPlaceholder);
+
+    creditNotes.filter(n => n.status === "issued" && availableBalance(n) > 0).forEach(n => {
+      const option = document.createElement("option");
+      option.value = n.id;
+      option.textContent = supplierName(n.supplier_id) + " · Available " + money(availableBalance(n)) + " · " + (n.credit_note_reference || "No reference");
+      allocationSelect.appendChild(option);
+    });
+    if (creditNotes.some(n => n.id === previousAllocation && n.status === "issued" && availableBalance(n) > 0)) allocationSelect.value = previousAllocation;
+    renderDiscrepancySelect();
+    renderAvailableBalance();
+  }
+
+  function renderDiscrepancySelect() {
+    const select = el("allocationDiscrepancy");
+    const previous = select.value;
+    const creditNote = creditNotes.find(n => n.id === el("allocationCreditNote").value);
+    select.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = creditNote ? "Choose a discrepancy for this supplier" : "Choose an issued credit note first";
+    select.appendChild(placeholder);
+    if (!creditNote) return;
+
+    discrepancies.filter(d =>
+      discrepancySupplierById.get(d.id) === creditNote.supplier_id &&
+      !["resolved", "disputed"].includes(d.status)
+    ).forEach(d => {
+      const option = document.createElement("option");
+      option.value = d.id;
+      option.textContent = "Rejected " + Number(d.original_rejected_base_quantity || 0).toLocaleString() +
+        " " + (d.base_unit_name || "base units") + " · " + d.status + " · " + d.id.slice(0, 8);
+      select.appendChild(option);
+    });
+    if ([...select.options].some(o => o.value === previous)) select.value = previous;
+  }
+
+  function renderAvailableBalance() {
+    const note = creditNotes.find(n => n.id === el("allocationCreditNote").value);
+    el("availableBalance").textContent = note
+      ? "Available balance: " + money(availableBalance(note))
+      : "Available balance: —";
+  }
+
+  function renderCreditNotes() {
+    const target = el("creditNoteList");
+    target.replaceChildren();
+    if (!creditNotes.length) {
+      addText(target, "p", "No supplier credit notes recorded yet.", "muted");
+      return;
+    }
+    const rows = creditNotes.map(n => [
+      supplierName(n.supplier_id),
+      money(n.requested_amount_ugx),
+      n.issued_amount_ugx == null ? "Not issued" : money(n.issued_amount_ugx),
+      money(activeAllocatedAmount(n.id)),
+      n.status === "issued" ? money(availableBalance(n)) : "—",
+      n.credit_note_reference || "—",
+      n.status,
+      dateText(n.requested_at)
+    ]);
+    target.appendChild(makeTable(
+      ["Supplier", "Requested", "Issued", "Allocated", "Unallocated", "Official reference", "Status", "Requested"],
+      rows
+    ));
+  }
+
+  function renderAllocations() {
+    const target = el("allocationList");
+    target.replaceChildren();
+    if (!allocations.length) {
+      addText(target, "p", "No credit allocations recorded yet.", "muted");
+      return;
+    }
+    allocations.forEach(a => {
+      const card = document.createElement("div");
+      card.className = "record";
+      const note = creditNotes.find(n => n.id === a.credit_note_id);
+      const discrepancy = discrepancies.find(d => d.id === a.discrepancy_id);
+      addText(card, "h3", supplierName(a.supplier_id) + " · " + money(a.amount_ugx));
+      addText(card, "p", "Credit note: " + (note?.credit_note_reference || a.credit_note_id));
+      addText(card, "p", "Discrepancy: " + (discrepancy ? discrepancy.status + " · " + Number(discrepancy.original_rejected_base_quantity || 0) + " " + (discrepancy.base_unit_name || "base units") : a.discrepancy_id));
+      addText(card, "p", "Allocation status: " + a.status + " · Allocated: " + dateText(a.allocated_at));
+      if (a.notes) addText(card, "p", "Allocation note: " + a.notes);
+      if (a.status === "cancelled") {
+        addText(card, "p", "Cancelled: " + dateText(a.cancelled_at));
+        addText(card, "p", "Cancellation reason: " + (a.cancellation_note || "—"));
+      } else if (canManage) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "danger";
+        button.textContent = "Cancel this allocation";
+        button.addEventListener("click", async () => {
+          const reason = window.prompt("Enter the reason for cancelling this allocation (at least 3 characters):");
+          if (reason === null) return;
+          if (reason.trim().length < 3 || reason.trim().length > 1000) {
+            window.alert("The cancellation reason must be between 3 and 1,000 characters.");
+            return;
+          }
+          if (!window.confirm("Cancel this UGX " + Number(a.amount_ugx).toLocaleString("en-UG") + " allocation? The amount will return to the credit note's available balance. The audit record will remain.")) return;
+          button.disabled = true;
+          button.textContent = "Cancelling…";
+          const { error } = await client.rpc("cancel_supplier_credit_note_allocation", {
+            p_pharmacy_id: pharmacyId,
+            p_allocation_id: a.id,
+            p_cancellation_note: reason.trim()
+          });
+          if (error) {
+            button.disabled = false;
+            button.textContent = "Cancel this allocation";
+            window.alert("Allocation was not cancelled: " + error.message);
+            return;
+          }
+          window.alert("Allocation cancelled. Its amount is available again for allocation.");
+          await refreshAll();
+        });
+        card.appendChild(button);
+      }
+      target.appendChild(card);
+    });
+  }
+
+  function renderEvents() {
+    const target = el("eventList");
+    target.replaceChildren();
+    if (!events.length) {
+      addText(target, "p", "No financial audit events recorded yet.", "muted");
+      return;
+    }
+    const rows = events.map(e => [
+      dateText(e.created_at),
+      supplierName(e.supplier_id),
+      e.event_type.replaceAll("_", " "),
+      e.amount_ugx == null ? "—" : money(e.amount_ugx),
+      e.external_reference || "—",
+      e.note
+    ]);
+    target.appendChild(makeTable(
+      ["When", "Supplier", "Event", "Amount", "Reference", "Audit note"],
+      rows
+    ));
+  }
+
+  async function loadData() {
+    message("topMessage", "Loading supplier credit records…");
+    const [supplierResult, noteResult, allocationResult, discrepancyResult, eventResult] = await Promise.all([
+      client.from("pharmacy_suppliers")
+        .select("id,supplier_name,is_active")
+        .eq("pharmacy_id", pharmacyId)
+        .order("supplier_name"),
+      client.from("supplier_credit_notes")
+        .select("id,supplier_id,requested_amount_ugx,issued_amount_ugx,currency,status,credit_note_reference,requested_at,issued_at,notes,created_at")
+        .eq("pharmacy_id", pharmacyId)
+        .order("requested_at", { ascending: false }),
+      client.from("supplier_credit_note_allocations")
+        .select("id,pharmacy_id,supplier_id,credit_note_id,discrepancy_id,amount_ugx,status,notes,allocated_at,cancelled_at,cancellation_note")
+        .eq("pharmacy_id", pharmacyId)
+        .order("allocated_at", { ascending: false }),
+      client.from("supplier_delivery_discrepancies")
+        .select("id,pharmacy_id,receipt_line_id,status,original_rejected_base_quantity,base_unit_name,created_at")
+        .eq("pharmacy_id", pharmacyId)
+        .order("created_at", { ascending: false }),
+      client.from("supplier_credit_note_events")
+        .select("id,supplier_id,credit_note_id,allocation_id,event_type,amount_ugx,external_reference,note,created_at")
+        .eq("pharmacy_id", pharmacyId)
+        .order("created_at", { ascending: false })
+        .limit(200)
+    ]);
+
+    for (const [label, result] of [
+      ["suppliers", supplierResult],
+      ["credit notes", noteResult],
+      ["allocations", allocationResult],
+      ["discrepancies", discrepancyResult],
+      ["financial audit events", eventResult]
+    ]) {
+      if (result.error) {
+        message("topMessage", "Could not load " + label + ": " + result.error.message);
+        return;
+      }
+    }
+
+    suppliers = supplierResult.data || [];
+    creditNotes = noteResult.data || [];
+    allocations = allocationResult.data || [];
+    discrepancies = discrepancyResult.data || [];
+    events = eventResult.data || [];
+
+    discrepancySupplierById = new Map();
+    const receiptLineIds = [...new Set(discrepancies.map(d => d.receipt_line_id).filter(Boolean))];
+    if (receiptLineIds.length) {
+      const { data: receiptLines, error: receiptError } = await client
+        .from("supplier_delivery_receipt_lines")
+        .select("id,purchase_order_id")
+        .eq("pharmacy_id", pharmacyId)
+        .in("id", receiptLineIds);
+      if (receiptError) {
+        message("topMessage", "Discrepancies loaded, but their supplier links could not be checked: " + receiptError.message);
+        return;
+      }
+      const purchaseOrderIds = [...new Set((receiptLines || []).map(r => r.purchase_order_id).filter(Boolean))];
+      if (purchaseOrderIds.length) {
+        const { data: orders, error: orderError } = await client
+          .from("supplier_purchase_orders")
+          .select("id,supplier_id")
+          .eq("pharmacy_id", pharmacyId)
+          .in("id", purchaseOrderIds);
+        if (orderError) {
+          message("topMessage", "Discrepancies loaded, but purchase-order supplier links could not be checked: " + orderError.message);
+          return;
+        }
+        const supplierByOrder = new Map((orders || []).map(o => [o.id, o.supplier_id]));
+        const orderByReceiptLine = new Map((receiptLines || []).map(r => [r.id, r.purchase_order_id]));
+        discrepancies.forEach(d => {
+          const orderId = orderByReceiptLine.get(d.receipt_line_id);
+          if (orderId) discrepancySupplierById.set(d.id, supplierByOrder.get(orderId));
+        });
+      }
+    }
+
+    renderSupplierSelect();
+    renderCreditNoteSelects();
+    renderCreditNotes();
+    renderAllocations();
+    renderEvents();
+    message("topMessage", "Loaded " + suppliers.length + " supplier(s), " + creditNotes.length +
+      " credit note(s), " + allocations.length + " allocation(s), and " + events.length + " financial audit event(s).", true);
+  }
+
+  async function refreshAll() {
+    await loadData();
+  }
+
+  el("requestForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!canManage) return;
+    const supplierId = el("requestSupplier").value;
+    const amount = Number(el("requestedAmount").value);
+    const note = el("requestNote").value.trim();
+    const reference = el("requestReference").value.trim() || null;
+    if (!supplierId || !Number.isSafeInteger(amount) || amount <= 0 || note.length < 3) {
+      message("requestMessage", "Choose a supplier, enter a positive whole UGX amount, and provide a reason of at least 3 characters.");
+      return;
+    }
+    const button = el("requestButton");
+    button.disabled = true;
+    button.textContent = "Saving request…";
+    const { data, error } = await client.rpc("request_supplier_credit_note", {
+      p_pharmacy_id: pharmacyId,
+      p_supplier_id: supplierId,
+      p_requested_amount_ugx: amount,
+      p_note: note,
+      p_external_reference: reference
+    });
+    button.disabled = false;
+    button.textContent = "Save credit request";
+    if (error) {
+      message("requestMessage", "Credit request was not saved: " + error.message);
+      return;
+    }
+    message("requestMessage", "Credit request recorded. Reference ID: " + data, true);
+    el("requestForm").reset();
+    await refreshAll();
+  });
+
+  el("issueForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!canManage) return;
+    const creditNoteId = el("issueCreditNote").value;
+    const amount = Number(el("issuedAmount").value);
+    const reference = el("officialReference").value.trim();
+    const note = el("issueNote").value.trim();
+    if (!creditNoteId || !Number.isSafeInteger(amount) || amount <= 0 ||
+        reference.length < 2 || reference.length > 200 || note.length < 3) {
+      message("issueMessage", "Choose a requested credit, enter a positive whole UGX amount, an official reference, and an issuance note.");
+      return;
+    }
+    const button = el("issueButton");
+    button.disabled = true;
+    button.textContent = "Recording issuance…";
+    const { data, error } = await client.rpc("issue_supplier_credit_note", {
+      p_pharmacy_id: pharmacyId,
+      p_credit_note_id: creditNoteId,
+      p_issued_amount_ugx: amount,
+      p_credit_note_reference: reference,
+      p_note: note
+    });
+    button.disabled = false;
+    button.textContent = "Record official issuance";
+    if (error) {
+      message("issueMessage", "Credit-note issuance was not recorded: " + error.message);
+      return;
+    }
+    message("issueMessage", "Official credit-note issuance recorded. Credit-note ID: " + data, true);
+    el("issueForm").reset();
+    await refreshAll();
+  });
+
+  el("allocationCreditNote").addEventListener("change", () => {
+    renderDiscrepancySelect();
+    renderAvailableBalance();
+  });
+
+  el("allocationForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!canManage) return;
+    const creditNoteId = el("allocationCreditNote").value;
+    const discrepancyId = el("allocationDiscrepancy").value;
+    const amount = Number(el("allocationAmount").value);
+    const note = el("allocationNote").value.trim();
+    const creditNote = creditNotes.find(n => n.id === creditNoteId);
+    if (!creditNote || creditNote.status !== "issued" || availableBalance(creditNote) <= 0 ||
+        !discrepancyId || !Number.isSafeInteger(amount) || amount <= 0 || amount > availableBalance(creditNote) ||
+        note.length < 3) {
+      message("allocationMessage", "Choose an issued credit note with a positive available balance, a matching supplier discrepancy, a valid whole UGX amount within the balance, and a note of at least 3 characters.");
+      return;
+    }
+    if (discrepancySupplierById.get(discrepancyId) !== creditNote.supplier_id) {
+      message("allocationMessage", "The selected discrepancy does not match the credit-note supplier. No allocation was submitted.");
+      return;
+    }
+    if (!window.confirm("Allocate " + money(amount) + " from " + (creditNote.credit_note_reference || "this issued credit note") + " to the selected supplier discrepancy? This does not change inventory or process a payment.")) return;
+    const button = el("allocationButton");
+    button.disabled = true;
+    button.textContent = "Allocating…";
+    const { data, error } = await client.rpc("allocate_supplier_credit_note", {
+      p_pharmacy_id: pharmacyId,
+      p_credit_note_id: creditNoteId,
+      p_discrepancy_id: discrepancyId,
+      p_amount_ugx: amount,
+      p_note: note
+    });
+    button.disabled = false;
+    button.textContent = "Allocate credit";
+    if (error) {
+      message("allocationMessage", "Credit allocation was not recorded: " + error.message);
+      return;
+    }
+    message("allocationMessage", "Credit allocated successfully. Allocation ID: " + data, true);
+    el("allocationForm").reset();
+    await refreshAll();
+  });
+
+  el("refresh").addEventListener("click", refreshAll);
+  el("logout").addEventListener("click", async () => {
+    el("logout").disabled = true;
+    const { error } = await client.auth.signOut();
+    el("logout").disabled = false;
+    if (error) {
+      message("topMessage", "Sign-out failed: " + error.message);
+      return;
+    }
+    el("app").classList.add("hidden");
+    el("identity").textContent = "Signed out.";
+    message("topMessage", "Signed out successfully.");
+  });
+
+  async function initialise() {
+    const { data: sessionData, error: sessionError } = await client.auth.getSession();
+    if (sessionError || !sessionData.session) {
+      el("identity").textContent = "No active sign-in found. Sign in through the main pharmacist portal first.";
+      message("topMessage", "Open the staging pharmacist portal, sign in, then open this page in the same browser.");
+      return;
+    }
+    const { data: userData, error: userError } = await client.auth.getUser();
+    if (userError || !userData.user) {
+      message("topMessage", "Could not verify the signed-in user. Please sign in again.");
+      return;
+    }
+    const { data: membership, error: memberError } = await client
+      .from("pharmacy_staff")
+      .select("pharmacy_id,role")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+    if (memberError || !membership) {
+      message("topMessage", "No pharmacy staff membership was found for this account.");
+      return;
+    }
+    pharmacyId = membership.pharmacy_id;
+    staffRole = membership.role;
+    canManage = ["owner", "pharmacist"].includes(staffRole);
+    const { data: pharmacy, error: pharmacyError } = await client
+      .from("pharmacies")
+      .select("name")
+      .eq("id", pharmacyId)
+      .maybeSingle();
+    if (pharmacyError || !pharmacy) {
+      message("topMessage", "Could not load your assigned pharmacy.");
+      return;
+    }
+    el("identity").textContent = "Signed in as: " + userData.user.email +
+      " · " + pharmacy.name + " · Role: " + staffRole;
+    if (!canManage) {
+      el("roleNotice").textContent = "READ-ONLY ACCESS — your role may view supplier credit records but cannot request, issue, allocate or cancel credits. Ask the pharmacy owner or pharmacist to perform these actions.";
+      el("roleNotice").classList.remove("hidden");
+      ["requestCard","issueCard","allocationCard"].forEach(id => el(id).classList.add("hidden"));
+    }
+    el("app").classList.remove("hidden");
+    el("refresh").disabled = false;
+    el("logout").disabled = false;
+    await refreshAll();
+  }
+
+  client.auth.onAuthStateChange((_event, session) => {
+    if (!session) {
+      el("app").classList.add("hidden");
+      el("identity").textContent = "No active session.";
+    }
+  });
+
+  initialise();
+</script>
+</body>
+</html>
