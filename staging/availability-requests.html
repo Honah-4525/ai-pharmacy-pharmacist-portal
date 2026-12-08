@@ -41,7 +41,7 @@ const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const el=id=>document.getElementById(id);
-let pharmacyId=null,staffRole=null,staffUserId=null,stockByMedicine=new Map(),requests=[];
+let pharmacyId=null,staffRole=null,staffUserId=null,stockByMedicine=new Map(),medicineNamesById=new Map(),requests=[];
 function text(parent,tag,value,className){const n=document.createElement(tag);n.textContent=value==null||value===""?"—":String(value);if(className)n.className=className;parent.appendChild(n);return n;}
 function first(obj,keys){for(const k of keys){if(obj&&obj[k]!==undefined&&obj[k]!==null&&obj[k]!=="")return obj[k];}return null;}
 function normalizeRows(data){
@@ -62,15 +62,19 @@ function render(){
  if(!requests.length){text(root,"div","No open, unexpired medicine availability requests are currently routed to this pharmacy.","empty");return}
  requests.forEach(r=>{
   const card=document.createElement("article");card.className="request";
-  const name=first(r,["medicine_name","requested_medicine_name","medicine","name"])||"Medicine name not supplied";
-  text(card,"h3",name);
+  const mid=medicineId(r),catalogueName=mid?medicineNamesById.get(mid):null;
+  const fallbackName=first(r,["medicine_name","requested_medicine_name","medicine","name"])||"Medicine name not supplied";
+  const genericName=catalogueName?.generic_name||fallbackName;
+  text(card,"h3",genericName);
+  const brandName=catalogueName?.brand_name||fallbackName;
+  if(brandName&&brandName.toLowerCase()!==genericName.toLowerCase())text(card,"p","Brand: "+brandName,"muted");
   const meta=document.createElement("div");meta.className="meta";
   const fields=[
    ["Strength",first(r,["medicine_strength","strength"])],
    ["Dosage form",first(r,["dosage_form","medicine_form"])],
-   ["Requested quantity",[(first(r,["quantity","requested_quantity"])??""),(first(r,["quantity_unit","unit","requested_unit"])??"")].filter(Boolean).join(" ")],
+   ["Requested quantity",[(first(r,["quantity_requested","quantity","requested_quantity"])??""),(first(r,["quantity_unit","unit","requested_unit"])??"")].filter(Boolean).join(" ")],
    ["District",first(r,["district","selected_district"])],
-   ["Submitted",first(r,["created_at","submitted_at"])],
+   ["Submitted",first(r,["request_created_at","created_at","submitted_at"])],
    ["Expires",first(r,["expires_at","expiry_at"])]
   ];
   fields.forEach(([label,value])=>{const d=document.createElement("div");text(d,"strong",label);text(d,"span",value==null?"Not provided":label==="Submitted"||label==="Expires"?new Date(value).toLocaleString():value);meta.appendChild(d)});
@@ -114,7 +118,11 @@ async function loadRequests(){
  if(error){el("message").textContent="Could not load the pharmacy inbox: "+error.message;el("refresh").disabled=false;return}
  requests=normalizeRows(data);
  const medIds=[...new Set(requests.map(medicineId).filter(Boolean))];
- stockByMedicine=new Map();
+ stockByMedicine=new Map();medicineNamesById=new Map();
+ if(medIds.length){
+  const {data:catalogue,error:ce}=await client.from("medicines").select("id,generic_name,brand_name").in("id",medIds);
+  if(!ce)(catalogue||[]).forEach(m=>medicineNamesById.set(m.id,m));
+ }
  if(medIds.length){
   const {data:inv,error:ie}=await client.from("pharmacy_inventory").select("id,medicine_id,is_active").eq("pharmacy_id",pharmacyId).eq("is_active",true).in("medicine_id",medIds);
   if(ie){el("message").textContent="Requests loaded, but stock could not be checked. Available responses are disabled until stock can be verified.";stockByMedicine=new Map()}
