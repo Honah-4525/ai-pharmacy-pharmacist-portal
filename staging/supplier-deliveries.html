@@ -73,7 +73,43 @@ function renderOrders(){const target=el("orderList");target.replaceChildren();if
 let batchPhotoUrl=null,batchPhotoFile=null,ocrWorker=null;
 function setOcrStatus(t,ok=false){const n=el("ocrStatus");n.textContent=t;n.className="message "+(ok?"success":"muted");}
 function releaseBatchPhoto(){if(batchPhotoUrl){URL.revokeObjectURL(batchPhotoUrl);batchPhotoUrl=null;}batchPhotoFile=null;el("batchImagePreview").removeAttribute("src");el("batchImagePreview").classList.add("hidden");el("runOcrButton").disabled=true;el("ocrResult").classList.add("hidden");el("ocrReviewed").checked=false;el("applyOcrButton").disabled=true;}
-function selectBatchPhoto(file){releaseBatchPhoto();if(!file)return;if(!file.type||!file.type.startsWith("image/")){setOcrStatus("Please choose an image file. Manual entry is still available.");return;}if(file.size>15*1024*1024){setOcrStatus("This image is larger than 15 MB. Choose a smaller photo or use manual entry.");return;}batchPhotoFile=file;batchPhotoUrl=URL.createObjectURL(file);const img=el("batchImagePreview");img.src=batchPhotoUrl;img.classList.remove("hidden");el("runOcrButton").disabled=false;setOcrStatus("Photo ready. Tap Read batch and expiry from photo. Check the results against the label.");}
+async function selectBatchPhoto(file){
+ releaseBatchPhoto();
+ if(!file)return;
+ if(!file.type||!file.type.startsWith("image/")){setOcrStatus("Please choose an image file. Manual entry is still available.");return;}
+ // Allow a larger original camera capture, but cap it before decoding to protect mobile memory.
+ const MAX_ORIGINAL_BYTES=40*1024*1024;
+ if(file.size>MAX_ORIGINAL_BYTES){setOcrStatus("This original image is larger than 40 MB. Take a lower-resolution photo or use manual entry.");return;}
+ setOcrStatus("Preparing and compressing the photo on this device…");
+ el("batchCamera").disabled=true;el("batchGallery").disabled=true;
+ let bitmap=null;
+ try{
+  bitmap=await createImageBitmap(file);
+  const maxDimension=1800;
+  const scale=Math.min(1,maxDimension/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+  canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  const ctx=canvas.getContext("2d");
+  if(!ctx)throw new Error("This browser could not prepare the photo. Use manual entry or try another image.");
+  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  bitmap.close();bitmap=null;
+  const compressed=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.82));
+  if(!compressed)throw new Error("Photo compression failed in this browser. Use manual entry or choose an existing image.");
+  batchPhotoFile=compressed;
+  batchPhotoUrl=URL.createObjectURL(compressed);
+  const img=el("batchImagePreview");img.src=batchPhotoUrl;img.classList.remove("hidden");
+  el("runOcrButton").disabled=false;
+  const originalMb=(file.size/1024/1024).toFixed(1),compressedMb=(compressed.size/1024/1024).toFixed(1);
+  setOcrStatus("Photo prepared on this device: "+originalMb+" MB reduced to "+compressedMb+" MB. Tap Read batch and expiry from photo, then check the results against the original label.",true);
+ }catch(error){
+  if(bitmap)bitmap.close();
+  batchPhotoFile=null;
+  setOcrStatus((error?.message||"This photo could not be prepared in the browser.")+" Manual entry remains available.");
+ }finally{
+  el("batchCamera").disabled=false;el("batchGallery").disabled=false;
+ }
+}
 function loadOcrLibrary(){return new Promise((resolve,reject)=>{if(window.Tesseract){resolve();return;}const old=document.querySelector('script[data-seju-tesseract]');if(old){old.addEventListener("load",resolve,{once:true});old.addEventListener("error",reject,{once:true});return;}const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";sc.async=true;sc.dataset.sejuTesseract="1";sc.onload=resolve;sc.onerror=()=>reject(new Error("Could not load the OCR engine. Check your internet connection or enter the details manually."));document.head.appendChild(sc);});}
 function expiryFromOcr(text){const patterns=[/(?:EXP(?:IRY|IRATION)?|USE\s*BY|BEST\s*BEFORE|BBE|E\.?X\.?P\.?)[\s.:#-]{0,12}(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/i,/(?:EXP(?:IRY|IRATION)?|USE\s*BY|BEST\s*BEFORE|BBE|E\.?X\.?P\.?)[\s.:#-]{0,12}(\d{1,2}[\/.-]\d{2,4}|\d{4}[\/.-]\d{1,2})/i];let m=null;for(const p of patterns){m=text.match(p);if(m)break;}if(!m)return {value:"",note:"No clearly labelled expiry date found. Read the printed label and enter the date manually."};const raw=m[1];let y,mo,day=1;const parts=raw.split(/[\/.-]/).map(Number);if(parts.length===2){if(String(parts[0]).length===4){y=parts[0];mo=parts[1];}else{mo=parts[0];y=parts[1];}}else if(parts.length===3){if(String(parts[0]).length===4){y=parts[0];mo=parts[1];day=parts[2];}else if(parts[0]>12){day=parts[0];mo=parts[1];y=parts[2];}else if(parts[1]>12){mo=parts[0];day=parts[1];y=parts[2];}else{return {value:"",note:"The date format is ambiguous. Enter the expiry date manually after checking the label."};}}if(y<100)y+=2000;if(!Number.isInteger(y)||mo<1||mo>12||day<1||day>31)return {value:"",note:"The expiry date could not be interpreted safely. Enter it manually."};const last=new Date(Date.UTC(y,mo,0)).getUTCDate();if(day>last)return {value:"",note:"The date appears invalid. Check the label and enter it manually."};const d=String(last).padStart(2,"0");return {value:y+"-"+String(mo).padStart(2,"0")+"-"+d,note:"Date interpreted as month/year or an unambiguous full date. For month-only expiry, the final day of that month is used."};}
 function batchFromOcr(text){const m=text.match(/(?:LOT|BATCH|B\.?N\.?|LOT\s*NO\.?)[\s:#-]*([A-Z0-9][A-Z0-9\/-]{2,})/i);return m?m[1].replace(/[.,;:]$/,""):"";}
