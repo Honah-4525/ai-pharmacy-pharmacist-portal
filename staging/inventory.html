@@ -272,6 +272,7 @@
     const canManageInventory = ["owner", "pharmacist"].includes(staffRole);
     el("ownerOverviewLink").classList.toggle("hidden", !canManageInventory);
     el("supplierCreditsLink").classList.toggle("hidden", !canManageInventory);
+    el("supplierManagementLink").classList.toggle("hidden", !canManageInventory);
     ["receiveCard", "adjustmentCard", "conditionCard", "returnCard", "inspectionCard"].forEach(id => {
       el(id).classList.toggle("hidden", !canManageInventory);
     });
