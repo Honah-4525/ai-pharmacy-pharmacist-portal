@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Request a medicine availability check from verified SEJU Health pharmacy partners in your selected district.">
+<title>SEJU Health | Request a Medicine</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}.container{max-width:780px;margin:22px auto}.card{background:#fff;padding:20px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:25px;margin:0 0 8px}h2{font-size:19px;margin:0 0 12px}h3{font-size:17px;margin:0 0 8px}.muted{color:#60717e;font-size:13px;line-height:1.5}.status{display:inline-block;padding:6px 10px;border-radius:14px;font-size:12px;font-weight:bold;background:#fff4df;color:#8a4b08}label{display:block;font-weight:bold;margin:12px 0 6px}input,select,textarea,button{width:100%;padding:12px;border-radius:7px;font-size:16px}input,select,textarea{border:1px solid #ccd5dc;background:#fff;color:#172b3a}button{border:0;background:#087b70;color:#fff;font-weight:bold;cursor:pointer;margin-top:10px}button:disabled{opacity:.55;cursor:not-allowed}.secondary{background:#526574}.message{font-size:14px;margin-top:12px;white-space:pre-wrap;line-height:1.5}.notice{background:#eef5f7;border-left:4px solid #087b70;padding:12px;border-radius:6px;font-size:13px;color:#405563;line-height:1.5}.warning{background:#fff4df;border-left:4px solid #c17b22;padding:12px;border-radius:6px;font-size:13px;color:#75440d;line-height:1.5}.choice{border:1px solid #dce5e9;border-radius:8px;padding:12px;margin:9px 0;display:flex;gap:10px;align-items:flex-start}.choice input{width:auto;margin-top:4px}.choice label{margin:0;flex:1;font-weight:normal}.choice strong{display:block;margin-bottom:4px}.result{border:1px solid #dfe7eb;border-radius:9px;padding:14px;margin:12px 0}.code{font-family:monospace;font-size:15px;overflow-wrap:anywhere;background:#f5f8f9;padding:12px;border-radius:7px;user-select:all}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:560px){.grid{grid-template-columns:1fr}}a{color:#087b70}footer{font-size:12px;color:#60717e;text-align:center;padding:8px}
+</style>
+</head>
+<body>
+<main class="container">
+<section class="card">
+<h1>SEJU Health</h1>
+<p><strong>Request a medicine availability check</strong></p>
+<span class="status">STAGING DEMONSTRATION · NOT A LIVE ORDERING SERVICE</span>
+<p class="muted">Tell participating verified pharmacies which medicine you are looking for. Your request is routed only to verified pharmacies in the district you select.</p>
+<div class="notice">This is an availability enquiry, not an order, prescription, reservation or guarantee. Pharmacies do not receive your name, phone number, symptoms or tracking code. No SMS or WhatsApp notifications are sent in this demonstration.</div>
+<p><a href="customer-search.html">Search current verified pharmacy listings</a></p>
+</section>
+
+<section class="card">
+<h2>1. Describe the medicine</h2>
+<form id="catalogueForm">
+<label for="medicineSearch">Search medicine catalogue</label>
+<div class="grid"><input id="medicineSearch" type="search" minlength="2" maxlength="100" placeholder="Medicine name, brand or strength" autocomplete="off"><button id="lookupButton" type="submit">Find matching medicine</button></div>
+</form>
+<div id="catalogueMessage" class="message" role="status" aria-live="polite"></div>
+<div id="catalogueResults"></div>
+<div class="notice">Choose a catalogue match when the exact medicine is listed. If it is not listed, you can submit a free-text request. A free-text request cannot receive a stock-supported “Available” confirmation until it is matched to a catalogue medicine.</div>
+
+<form id="requestForm">
+<input type="hidden" id="medicineId">
+<label for="medicineName">Medicine name <span aria-hidden="true">*</span></label>
+<input id="medicineName" minlength="2" maxlength="120" required placeholder="Enter the medicine name">
+<div class="grid">
+<div><label for="strength">Strength (optional)</label><input id="strength" maxlength="60" placeholder="For example, 500 mg"></div>
+<div><label for="dosageForm">Dosage form (optional)</label><input id="dosageForm" maxlength="60" placeholder="For example, tablets"></div>
+</div>
+<div class="grid">
+<div><label for="quantity">Quantity requested <span aria-hidden="true">*</span></label><input id="quantity" type="number" min="1" max="100000" step="1" value="1" required></div>
+<div><label for="quantityUnit">Quantity unit <span aria-hidden="true">*</span></label><input id="quantityUnit" maxlength="40" value="units" required placeholder="Tablets, strips, bottles…"></div>
+</div>
+<label for="district">Your preferred district <span aria-hidden="true">*</span></label>
+<select id="district" required><option value="">Loading available districts…</option></select>
+<p class="muted">Only verified pharmacies in this exact district receive the request. Nearby districts are not included.</p>
+<button id="submitButton" type="submit">Submit availability request</button>
+</form>
+<div id="submitMessage" class="message" role="status" aria-live="polite"></div>
+<div id="trackingCodePanel" class="result" hidden>
+<h3>Your private tracking code</h3>
+<p class="warning">This code is shown only now. Save it somewhere private. Anyone with this code may be able to view the request and pharmacy responses. Do not share it with pharmacies or post it publicly. It will not be saved in this browser.</p>
+<div id="trackingCode" class="code"></div>
+<button id="copyCode" type="button" class="secondary">Copy tracking code</button>
+</div>
+</section>
+
+<section class="card">
+<h2>2. Track a request</h2>
+<p class="muted">Enter the private tracking code you received when submitting a request. Do not send it to SEJU or to a pharmacy.</p>
+<form id="trackingForm">
+<label for="trackingInput">64-character tracking code</label>
+<input id="trackingInput" type="text" minlength="64" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter your private tracking code" required>
+<button id="trackButton" type="submit">Check request status</button>
+</form>
+<div id="trackingMessage" class="message" role="status" aria-live="polite"></div>
+<div id="trackingResults" aria-live="polite"></div>
+</section>
+
+<section class="card">
+<h2>Important information</h2>
+<ul class="muted">
+<li>Requests expire after seven days.</li>
+<li>Pharmacy responses reflect information available when the pharmacy responded. Current stock support is checked again when you view the tracking result.</li>
+<li>A pharmacy's “Available” response does not reserve stock or guarantee supply when you visit.</li>
+<li>If the medicine requires a prescription, a qualified pharmacist must verify it before supply. SEJU Health does not diagnose or prescribe.</li>
+<li>Do not enter symptoms, personal medical details, names, phone numbers or prescription information in this form or in pharmacy notes.</li>
+</ul>
+</section>
+<footer>SEJU Health · Healthcare, Connected. · Staging demonstration only</footer>
+</main>
+
+<script>
+"use strict";
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const el=id=>document.getElementById(id);
+let selectedMedicine=null,catalogueMatches=[];
+function addText(parent,tag,value,className){const n=document.createElement(tag);n.textContent=value==null||value===""?"Not provided":String(value);if(className)n.className=className;parent.appendChild(n);return n}
+function safeObject(data){if(typeof data==="string"){try{return JSON.parse(data)}catch(_){return null}}return data}
+function medicineKey(m){return [m.generic_name,m.brand_name,m.strength,m.dosage_form,m.category].map(x=>String(x||"").trim().toLowerCase()).join("|")}
+function medicineLabel(m){return [m.generic_name,m.brand_name,m.strength,m.dosage_form].filter(Boolean).join(" · ")}
+function clearSelection(){selectedMedicine=null;el("medicineId").value="";el("catalogueResults").replaceChildren()}
+function chooseMedicine(m){
+ selectedMedicine=m;el("medicineId").value=m.medicine_id;el("medicineName").value=m.brand_name||m.generic_name||"";el("strength").value=m.strength||"";el("dosageForm").value=m.dosage_form||"";
+ el("catalogueResults").replaceChildren();const box=document.createElement("div");box.className="notice";addText(box,"strong","Selected catalogue medicine: "+medicineLabel(m));addText(box,"p",m.requires_prescription?"Prescription required — pharmacist verification is necessary before supply.":"Prescription flag: not required in this catalogue record.");el("catalogueResults").appendChild(box);el("catalogueMessage").textContent="Catalogue medicine selected. You can now submit your request.";
+}
+el("catalogueForm").addEventListener("submit",async event=>{
+ event.preventDefault();const q=el("medicineSearch").value.trim();clearSelection();el("catalogueMessage").textContent="";
+ if(q.length<2||q.length>100){el("catalogueMessage").textContent="Enter at least 2 and no more than 100 characters.";return}
+ el("lookupButton").disabled=true;el("lookupButton").textContent="Searching…";
+ try{
+  const {data,error}=await client.rpc("search_public_medicine_catalogue",{p_query:q});
+  if(error){el("catalogueMessage").textContent="Catalogue lookup is temporarily unavailable. You may still enter the medicine manually.";return}
+  const rows=Array.isArray(data)?data:[];if(!rows.length){el("catalogueMessage").textContent="No catalogue match found. You can continue with a free-text request.";return}
+  const groups=new Map();rows.forEach(m=>{const key=medicineKey(m);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(m)});
+  const root=el("catalogueResults");root.replaceChildren();let visible=0;
+  groups.forEach(group=>{
+   const candidates=group.filter(m=>m.has_verified_stock===true);
+   let chosen=null;
+   if(group.length===1)chosen=group[0];
+   else if(candidates.length===1)chosen=candidates[0];
+   const card=document.createElement("div");card.className="result";
+   const title=medicineLabel(group[0])||"Medicine catalogue match";addText(card,"strong",title);
+   if(group[0].category)addText(card,"p","Category: "+group[0].category,"muted");
+   if(group[0].requires_prescription)addText(card,"p","Prescription required","muted");
+   if(chosen){
+    const b=document.createElement("button");b.type="button";b.textContent="Select this medicine";b.addEventListener("click",()=>chooseMedicine(chosen));card.appendChild(b);
+   }else{
+    addText(card,"p","More than one identical catalogue record exists and a unique stock-supported record could not be established. To avoid linking your request to the wrong record, please use the free-text request below.","warning");
+   }
+   root.appendChild(card);visible++;
+  });
+  el("catalogueMessage").textContent=visible+" distinct catalogue match(es) found. Select the correct medicine, or continue with free text if no exact match is suitable.";
+ }catch(_){el("catalogueMessage").textContent="Catalogue lookup is temporarily unavailable. You may still enter the medicine manually."}
+ finally{el("lookupButton").disabled=false;el("lookupButton").textContent="Find matching medicine"}
+});
+["medicineName","strength","dosageForm"].forEach(id=>el(id).addEventListener("input",()=>{if(selectedMedicine){selectedMedicine=null;el("medicineId").value="";el("catalogueMessage").textContent="Medicine details changed; this request will be submitted as free text unless you select a catalogue match again."}}));
+async function loadDistricts(){
+ const select=el("district");select.innerHTML='<option value="">Choose a district</option>';
+ try{
+  const {data,error}=await client.rpc("list_medicine_availability_districts");
+  if(error)throw error;
+  (Array.isArray(data)?data:[]).forEach(row=>{if(!row||!row.district)return;const o=document.createElement("option");o.value=row.district;o.textContent=row.district;select.appendChild(o)});
+  if(select.options.length===1){select.innerHTML='<option value="">No districts currently available</option>';el("submitMessage").textContent="No district with a verified pharmacy is currently available for requests."}
+ }catch(_){select.innerHTML='<option value="">District list unavailable</option>';el("submitMessage").textContent="Could not load districts. Refresh this page and try again."}
+}
+el("requestForm").addEventListener("submit",async event=>{
+ event.preventDefault();el("submitMessage").textContent="";el("trackingCodePanel").hidden=true;
+ const name=el("medicineName").value.trim(),strength=el("strength").value.trim(),form=el("dosageForm").value.trim(),quantity=Number(el("quantity").value),unit=el("quantityUnit").value.trim(),district=el("district").value;
+ if(name.length<2||name.length>120||!Number.isInteger(quantity)||quantity<1||quantity>100000||!unit||unit.length>40||!district){el("submitMessage").textContent="Please check the medicine name, quantity, unit and district.";return}
+ el("submitButton").disabled=true;el("submitButton").textContent="Submitting…";
+ try{
+  const {data,error}=await client.rpc("submit_medicine_availability_request",{
+   p_medicine_id:selectedMedicine?selectedMedicine.medicine_id:null,
+   p_medicine_name:name,p_strength:strength||null,p_dosage_form:form||null,
+   p_quantity_requested:quantity,p_quantity_unit:unit,p_district:district
+  });
+  if(error){el("submitMessage").textContent="The request could not be submitted: "+error.message;return}
+  const result=safeObject(data);if(!result||!result.tracking_code){el("submitMessage").textContent="The request response could not be confirmed. Do not submit again until you check whether a tracking code was displayed.";return}
+  el("trackingCode").textContent=result.tracking_code;el("trackingCodePanel").hidden=false;
+  el("submitMessage").textContent=result.message||"Your availability request was saved.";
+  if(Number(result.pharmacies_routed||0)===0)el("submitMessage").textContent+=" No verified pharmacy was found in the selected district.";
+  el("trackingInput").value="";
+  el("trackingCodePanel").scrollIntoView({behavior:"smooth",block:"center"});
+  el("requestForm").reset();el("quantity").value="1";el("quantityUnit").value="units";clearSelection();
+ }catch(_){el("submitMessage").textContent="The request result could not be confirmed. Check whether a tracking code was displayed before submitting another request."}
+ finally{el("submitButton").disabled=false;el("submitButton").textContent="Submit availability request"}
+});
+el("copyCode").addEventListener("click",async()=>{
+ const code=el("trackingCode").textContent;if(!code)return;
+ try{await navigator.clipboard.writeText(code);el("copyCode").textContent="Copied — keep it private"}
+ catch(_){el("copyCode").textContent="Select and copy the code above"}
+});
+function formatDate(value){if(!value)return "Not provided";const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleString()}
+function renderTracking(data){
+ const root=el("trackingResults");root.replaceChildren();
+ const r=safeObject(data);if(!r||typeof r!=="object"){addText(root,"p","The tracking service returned an unexpected response.","warning");return}
+ const card=document.createElement("div");card.className="result";
+ addText(card,"h3",r.medicine_name||"Medicine availability request");
+ const details=[
+  ["Strength",r.strength],["Dosage form",r.dosage_form],
+  ["Requested quantity",[r.quantity_requested,r.quantity_unit].filter(x=>x!==null&&x!==undefined&&x!=="").join(" ")],
+  ["District",r.district],["Request status",r.status],
+  ["Submitted",formatDate(r.created_at)],["Expires",formatDate(r.expires_at)]
+ ];
+ details.forEach(([k,v])=>addText(card,"p",k+": "+(v===null||v===undefined||v===""?"Not provided":v)));
+ if(r.expired===true)addText(card,"p","This request has expired. New pharmacy responses are no longer expected.","warning");
+ const responses=Array.isArray(r.responses)?r.responses:[];
+ addText(card,"h3",responses.length?"Pharmacy responses":"No pharmacy responses yet");
+ if(!responses.length)addText(card,"p","No routed pharmacy has submitted a response yet. You can check again later before the request expires.","muted");
+ responses.forEach(resp=>{
+  const item=document.createElement("div");item.className="result";
+  addText(item,"strong",resp.pharmacy_name||"Verified pharmacy");
+  addText(item,"p","District: "+(resp.district||r.district||"Not provided"));
+  const status=String(resp.response_status||"").replace(/_/g," ");
+  addText(item,"p","Pharmacy response: "+(status||"Not provided"));
+  if(resp.response_note)addText(item,"p","Pharmacy note: "+resp.response_note);
+  addText(item,"p","Responded: "+formatDate(resp.responded_at),"muted");
+  if(resp.response_status==="available"){
+   addText(item,"p",resp.stock_supported_at_response===true?"Positive, unexpired stock was supported when the pharmacy responded.":"Stock support at response time was not confirmed.","muted");
+   addText(item,"p",resp.currently_stock_supported===true?"Current check: positive, unexpired stock is still supported.":"Current check: stock is no longer confirmed as positive and unexpired. Please contact the pharmacy directly before travelling.","warning");
+  }
+  card.appendChild(item);
+ });
+ root.appendChild(card);
+}
+el("trackingForm").addEventListener("submit",async event=>{
+ event.preventDefault();const code=el("trackingInput").value.trim();
+ el("trackingResults").replaceChildren();el("trackingMessage").textContent="";
+ if(!/^[0-9a-fA-F]{64}$/.test(code)){el("trackingMessage").textContent="Enter the complete 64-character tracking code.";return}
+ el("trackButton").disabled=true;el("trackButton").textContent="Checking…";
+ try{
+  const {data,error}=await client.rpc("get_medicine_availability_request",{p_tracking_code:code});
+  if(error){el("trackingMessage").textContent=error.message.includes("not found")?"No request was found for that code. Check it and try again.":"The tracking service is temporarily unavailable. Please try again later.";return}
+  renderTracking(data);el("trackingMessage").textContent="Tracking information loaded. Keep your tracking code private.";
+ }catch(_){el("trackingMessage").textContent="The tracking service is temporarily unavailable. Please try again later."}
+ finally{el("trackButton").disabled=false;el("trackButton").textContent="Check request status"}
+});
+loadDistricts();
+</script>
+</body>
+</html>
