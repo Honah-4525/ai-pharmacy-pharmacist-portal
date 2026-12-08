@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEJU Health | Staging Expiry Risk Report</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}.container{max-width:1150px;margin:20px auto}.card{background:#fff;padding:18px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:24px}h2{font-size:19px;margin-top:0}.muted{color:#60717e;font-size:13px}.status{display:inline-block;padding:5px 9px;border-radius:14px;background:#fff4df;color:#8a4b08;font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px}.metric{border:1px solid #e1e7eb;border-radius:9px;padding:13px}.metric strong{display:block;font-size:22px;margin-top:7px;overflow-wrap:anywhere}label{display:block;font-size:13px;font-weight:bold;margin:8px 0 5px}input,select,button,.nav{box-sizing:border-box;padding:11px;border:1px solid #ccd5dc;border-radius:7px;font-size:14px;background:#fff}input,select{width:100%}button,.nav{display:inline-block;margin:5px 5px 5px 0;border:0;background:#087b70;color:#fff;font-weight:bold;text-decoration:none;cursor:pointer}.secondary{background:#526574}button:disabled{opacity:.55;cursor:not-allowed}.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #e1e7eb;vertical-align:top}th{white-space:nowrap}.message{font-size:14px;white-space:pre-wrap;margin:10px 0}.tag{display:inline-block;padding:4px 7px;border-radius:12px;font-size:11px;font-weight:bold;background:#edf2f5}.tag-danger{background:#fde8e7;color:#9b2420}.tag-warning{background:#fff0d5;color:#8a4b08}.tag-good{background:#e4f5ed;color:#17643e}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{min-width:135px}
+</style>
+</head>
+<body><div class="container">
+<div class="card">
+<h1>SEJU Health</h1>
+<p>Staging Pharmacy Expiry Risk Report — synthetic test environment only</p>
+<span class="status">STAGING ONLY · READ-ONLY · NO PRODUCTION DATA</span>
+<p class="muted">A detailed, pharmacy-scoped view of positive-quantity batches by expiry date. This report does not remove stock, change batch quantities, send alerts, contact suppliers, or notify customers.</p>
+<p id="identity" class="muted">Checking signed-in session…</p>
+<a class="nav secondary" href="owner-overview.html">Back to owner overview</a>
+<a class="nav secondary" href="operations-dashboard.html">Operations dashboard</a>
+<a class="nav secondary" href="inventory.html">Inventory management</a>
+<button id="refresh" disabled>Refresh report</button>
+<button id="export" class="secondary" disabled>Export filtered CSV</button>
+<div id="message" class="message"></div>
+</div>
+<div id="report" hidden>
+<div class="card"><h2>Expiry exposure summary</h2><p class="muted">Counts include only batches with quantity greater than zero. “Estimated retail exposure” multiplies affected units by the current selling price; it is not purchase cost, accounting loss, or guaranteed recoverable value.</p><div id="metrics" class="grid"></div></div>
+<div class="card"><h2>Find batches needing attention</h2>
+<div class="filters">
+<div><label for="statusFilter">Expiry status</label><select id="statusFilter"><option value="">All statuses</option><option value="EXPIRED">Expired</option><option value="0–30 DAYS">Expires within 30 days</option><option value="31–60 DAYS">Expires in 31–60 days</option><option value="61–90 DAYS">Expires in 61–90 days</option><option value="DATE MISSING">Expiry date missing</option><option value="BEYOND 90 DAYS">Beyond 90 days</option></select></div>
+<div><label for="searchFilter">Search medicine or batch</label><input id="searchFilter" maxlength="120" placeholder="Medicine name, brand or batch number"></div>
+<div><label for="sortFilter">Sort results</label><select id="sortFilter"><option value="risk">Highest risk first</option><option value="expiry">Expiry date, earliest first</option><option value="medicine">Medicine name A–Z</option><option value="quantity">Largest quantity first</option></select></div>
+</div>
+<div class="actions"><button id="apply">Apply filters</button><button id="clear" class="secondary">Clear filters</button></div>
+<p class="muted">The report uses this device’s local calendar date. Missing expiry dates are shown separately and should be checked against the physical pack. Expired stock should not be dispensed; confirm the physical batch and use the existing controlled expired-stock process where appropriate.</p>
+</div>
+<div class="card"><h2>Batch-level expiry list</h2><p id="resultInfo" class="muted"></p><div id="table" class="table-wrap"><p class="muted">Loading batches…</p></div></div>
+</div>
+</div>
+<script>
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_ANON_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+const el=id=>document.getElementById(id);
+let pharmacyId=null,allRows=[],visibleRows=[],loading=false;
+const PAGE_SIZE=1000;
+function node(tag,value,cls){const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n;}
+function metric(label,value,detail){const d=node("div",undefined,"metric");d.append(node("span",label,"muted"),node("strong",value));if(detail)d.appendChild(node("p",detail,"muted"));return d;}
+function localKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
+function dayDifference(dateKey,todayKey){const a=dateKey.split("-").map(Number),b=todayKey.split("-").map(Number);return Math.round((Date.UTC(a[0],a[1]-1,a[2])-Date.UTC(b[0],b[1]-1,b[2]))/86400000);}
+function classify(expiry,today){if(!expiry)return {status:"DATE MISSING",days:null,rank:4};const days=dayDifference(expiry,today);if(days<0)return {status:"EXPIRED",days,rank:0};if(days<=30)return {status:"0–30 DAYS",days,rank:1};if(days<=60)return {status:"31–60 DAYS",days,rank:2};if(days<=90)return {status:"61–90 DAYS",days,rank:3};return {status:"BEYOND 90 DAYS",days,rank:5};}
+function money(n){return new Intl.NumberFormat("en-UG",{style:"currency",currency:"UGX",maximumFractionDigits:0}).format(n);}
+function csvField(v){const s=v===null||v===undefined?"":String(v);return '"'+s.replace(/"/g,'""')+'"';}
+async function getAll(query){let out=[],from=0;while(true){const r=await query.range(from,from+PAGE_SIZE-1);if(r.error)throw r.error;const rows=r.data||[];out=out.concat(rows);if(rows.length<PAGE_SIZE)break;from+=PAGE_SIZE;}return out;}
+async function load(){
+ if(loading)return;loading=true;el("refresh").disabled=true;el("export").disabled=true;el("message").textContent="Loading read-only expiry data…";
+ try{
+  const ir=await getAll(client.from("pharmacy_inventory").select("id,medicine_id,selling_price,is_active").eq("pharmacy_id",pharmacyId).order("id",{ascending:true}));
+  const inventory=ir||[],invById=new Map(inventory.map(x=>[x.id,x])),ids=inventory.map(x=>x.id);
+  const medicineById=new Map();
+  for(let i=0;i<ids.length;i+=100){const chunk=inventory.slice(i,i+100).map(x=>x.medicine_id);const unique=[...new Set(chunk)];if(!unique.length)continue;const mr=await client.from("medicines").select("id,generic_name,brand_name,strength,dosage_form").in("id",unique);if(mr.error)throw mr.error;(mr.data||[]).forEach(m=>medicineById.set(m.id,m));}
+  let batches=[];
+  for(let i=0;i<ids.length;i+=100){const chunk=ids.slice(i,i+100);const rows=await getAll(client.from("inventory_batches").select("id,inventory_id,batch_number,expiry_date,quantity_on_hand").in("inventory_id",chunk).order("id",{ascending:true}));batches=batches.concat(rows);}
+  const today=localKey(new Date());
+  allRows=batches.filter(b=>Number(b.quantity_on_hand)>0).map(b=>{
+   const inv=invById.get(b.inventory_id),med=medicineById.get(inv?.medicine_id)||{};
+   const name=[med.generic_name,med.brand_name,med.strength,med.dosage_form].filter(Boolean).join(" / ")||"Medicine";
+   const c=classify(b.expiry_date,today),price=inv?.selling_price===null||inv?.selling_price===undefined?null:Number(inv.selling_price);
+   return {medicine:name,brand:med.brand_name||"",batch:b.batch_number||"",quantity:Number(b.quantity_on_hand),expiry:b.expiry_date||"",status:c.status,days:c.days,rank:c.rank,price,exposure:price===null?null:price*Number(b.quantity_on_hand),recordStatus:inv?.is_active?"Active":"Inactive"};
+  });
+  updateMetrics();applyFilters();
+  el("report").hidden=false;el("message").textContent="Report refreshed. Read-only data for the assigned staging pharmacy; no inventory was changed.";
+ }catch(e){el("message").textContent="Could not load the expiry report: "+(e.message||String(e))+". No data was changed.";}
+ finally{loading=false;el("refresh").disabled=false;}
+}
+function updateMetrics(){
+ const buckets=["EXPIRED","0–30 DAYS","31–60 DAYS","61–90 DAYS","DATE MISSING"],m=el("metrics");m.replaceChildren();
+ buckets.forEach(s=>{const rows=allRows.filter(x=>x.status===s),units=rows.reduce((n,x)=>n+x.quantity,0);m.appendChild(metric(s,rows.length+" batch(es)",units+" units"));});
+ const attention=allRows.filter(x=>x.rank<=4),priced=attention.filter(x=>x.exposure!==null).reduce((n,x)=>n+x.exposure,0),unpriced=attention.filter(x=>x.exposure===null).reduce((n,x)=>n+x.quantity,0);
+ m.appendChild(metric("Units requiring attention",String(attention.reduce((n,x)=>n+x.quantity,0)),"Expired, within 90 days, or missing expiry date"));
+ m.appendChild(metric("Estimated retail exposure",money(priced),unpriced?unpriced+" attention units have no selling price":"Based on recorded selling prices"));
+}
+function applyFilters(){
+ const status=el("statusFilter").value,term=el("searchFilter").value.trim().toLowerCase(),sort=el("sortFilter").value;
+ visibleRows=allRows.filter(x=>(!status||x.status===status)&&(!term||(x.medicine+" "+x.brand+" "+x.batch).toLowerCase().includes(term)));
+ visibleRows.sort((a,b)=>{if(sort==="medicine")return a.medicine.localeCompare(b.medicine);if(sort==="quantity")return b.quantity-a.quantity;if(sort==="expiry")return (a.expiry||"9999-99-99").localeCompare(b.expiry||"9999-99-99");return a.rank-b.rank||(a.expiry||"9999-99-99").localeCompare(b.expiry||"9999-99-99");});
+ renderTable();
+}
+function renderTable(){
+ el("resultInfo").textContent="Showing "+visibleRows.length+" of "+allRows.length+" positive-quantity batches.";
+ const wrap=el("table");wrap.replaceChildren();if(!visibleRows.length){wrap.appendChild(node("p","No batches match these filters.","muted"));el("export").disabled=true;return;}
+ const t=node("table"),thead=node("thead"),hr=node("tr");["Medicine","Batch number","Quantity","Expiry date","Days remaining","Status","Est. retail exposure","Inventory record"].forEach(h=>hr.appendChild(node("th",h)));thead.appendChild(hr);t.appendChild(thead);
+ const body=node("tbody");visibleRows.forEach(x=>{const tr=node("tr");const days=x.days===null?"—":x.days<0?Math.abs(x.days)+" day(s) overdue":x.days===0?"Expires today":x.days+" day(s)";const cls=x.rank===0?"tag tag-danger":x.rank<=3||x.rank===4?"tag tag-warning":"tag tag-good";[x.medicine,x.batch,x.quantity,x.expiry||"Missing",days,x.status,x.exposure===null?"Price unavailable":money(x.exposure),x.recordStatus].forEach((v,i)=>{const td=node("td",v);if(i===5)td.appendChild(node("span",x.status,cls));tr.appendChild(td);});body.appendChild(tr);});t.appendChild(body);wrap.appendChild(t);el("export").disabled=false;
+}
+function exportCsv(){
+ if(!visibleRows.length){el("message").textContent="There are no filtered rows to export.";return;}
+ const rows=[["Medicine","Brand","Batch number","Quantity on hand","Expiry date","Days remaining","Expiry status","Selling price UGX","Estimated retail exposure UGX","Inventory record status"]];
+ visibleRows.forEach(x=>rows.push([x.medicine,x.brand,x.batch,x.quantity,x.expiry,x.days===null?"":x.days,x.status,x.price===null?"":x.price,x.exposure===null?"":x.exposure,x.recordStatus]));
+ const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(csvField).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="seju-staging-expiry-risk-"+localKey(new Date())+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+ el("message").textContent="CSV export prepared for "+visibleRows.length+" filtered batches. STAGING DATA ONLY.";
+}
+async function initialise(){
+ const {data:s,error:se}=await client.auth.getSession(),session=s?.session;if(se||!session){el("identity").textContent="No active sign-in. Sign in through the main pharmacist portal, then open this report in the same browser.";return;}
+ const {data:u,error:ue}=await client.auth.getUser();if(ue||!u.user){el("identity").textContent="Unable to verify your account. Sign in again.";return;}
+ const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();if(me||!m){el("identity").textContent="No pharmacy staff membership was found.";return;}
+ if(!["owner","pharmacist"].includes(m.role)){el("identity").textContent="Access restricted. This report is available to pharmacy owners and pharmacists only.";return;}
+ pharmacyId=m.pharmacy_id;const {data:p,error:pe}=await client.from("pharmacies").select("name,district").eq("id",pharmacyId).maybeSingle();if(pe||!p){el("identity").textContent="Could not load the assigned pharmacy.";return;}
+ el("identity").textContent="Signed in as: "+u.user.email+" · "+p.name+" · Role: "+m.role+" · "+p.district;el("report").hidden=false;el("refresh").disabled=false;await load();
+}
+el("refresh").addEventListener("click",load);el("export").addEventListener("click",exportCsv);el("apply").addEventListener("click",applyFilters);
+el("clear").addEventListener("click",()=>{el("statusFilter").value="";el("searchFilter").value="";el("sortFilter").value="risk";applyFilters();});
+el("searchFilter").addEventListener("keydown",e=>{if(e.key==="Enter")applyFilters();});
+client.auth.onAuthStateChange((_event,session)=>{if(!session){el("report").hidden=true;el("identity").textContent="Signed out. Sign in through the main pharmacist portal.";el("refresh").disabled=true;}});
+initialise();
+</script></body></html>
