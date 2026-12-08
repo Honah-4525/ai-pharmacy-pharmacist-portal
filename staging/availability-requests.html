@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEJU Health | Staging Medicine Availability Requests</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color:#172b3a}.container{max-width:900px;margin:20px auto}.card{background:#fff;padding:18px;border-radius:12px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:24px}h2{font-size:19px;margin:0 0 10px}.muted{color:#60717e;font-size:13px;line-height:1.45}.status{display:inline-block;padding:5px 9px;border-radius:14px;background:#fff4df;color:#8a4b08;font-size:12px}.nav,button{display:inline-block;padding:11px 14px;margin:6px 6px 6px 0;border:0;border-radius:7px;background:#087b70;color:#fff;font-weight:bold;text-decoration:none;cursor:pointer}.secondary{background:#526574}button:disabled{opacity:.55;cursor:not-allowed}.message{font-size:14px;white-space:pre-wrap;margin:10px 0}.request{border:1px solid #dfe7eb;border-radius:10px;padding:15px;margin:12px 0}.request h3{margin:0 0 8px;font-size:17px}.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:12px 0}.meta div{background:#f5f8f9;padding:9px;border-radius:7px;font-size:13px}.meta strong{display:block;color:#60717e;font-size:11px;margin-bottom:4px}label{display:block;font-weight:bold;margin:10px 0 5px}select,textarea{width:100%;padding:11px;border:1px solid #ccd5dc;border-radius:7px;font:inherit;background:white}textarea{min-height:70px;resize:vertical}.response{background:#eef5f7;padding:10px;border-radius:7px;font-size:13px;margin:10px 0}.empty{padding:18px;text-align:center;background:#f5f8f9;border-radius:8px;color:#60717e}.warning{color:#8a4b08}.success{color:#17643e}
+</style>
+</head>
+<body><main class="container">
+<section class="card">
+<h1>SEJU Health</h1>
+<p>Pharmacy Medicine Availability Requests</p>
+<span class="status">STAGING ONLY · SYNTHETIC TEST ENVIRONMENT</span>
+<p class="muted">Requests shown here were routed to your assigned pharmacy's district. Respond based on what your pharmacy can genuinely confirm. A response is not a reservation, order, or stock guarantee.</p>
+<p id="identity" class="muted">Checking signed-in session…</p>
+<a class="nav secondary" href="inventory.html">Back to inventory</a>
+<a class="nav secondary" href="owner-overview.html">Owner overview</a>
+<button id="refresh" disabled>Refresh requests</button>
+<div id="message" class="message" role="status" aria-live="polite"></div>
+</section>
+<section class="card">
+<h2>Requests routed to this pharmacy</h2>
+<p class="muted">Owners and pharmacists may respond. Dispensers may view requests but cannot submit responses. No customer tracking codes or contact details are shown to pharmacies.</p>
+<div id="requests"><p class="muted">Loading…</p></div>
+</section>
+<section class="card">
+<h2>Response rules</h2>
+<ul class="muted">
+<li><strong>Available:</strong> allowed only when this pharmacy has positive, unexpired stock for the matched catalogue medicine. The database checks this again when you submit.</li>
+<li><strong>Can source:</strong> use when your pharmacy believes it can obtain the medicine but does not currently have confirmed stock.</li>
+<li><strong>Unavailable:</strong> use when your pharmacy cannot supply or source it.</li>
+</ul>
+<p class="muted">Responding does not change stock, reserve medicine, contact suppliers, create an order, or send SMS/WhatsApp notifications. The request expires after its stated expiry time.</p>
+</section>
+</main>
+<script>
+"use strict";
+const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const el=id=>document.getElementById(id);
+let pharmacyId=null,staffRole=null,staffUserId=null,stockByMedicine=new Map(),requests=[];
+function text(parent,tag,value,className){const n=document.createElement(tag);n.textContent=value==null||value===""?"—":String(value);if(className)n.className=className;parent.appendChild(n);return n;}
+function first(obj,keys){for(const k of keys){if(obj&&obj[k]!==undefined&&obj[k]!==null&&obj[k]!=="")return obj[k];}return null;}
+function normalizeRows(data){
+ if(typeof data==="string"){try{data=JSON.parse(data)}catch(_){return []}}
+ if(Array.isArray(data))return data;
+ if(data&&Array.isArray(data.requests))return data.requests;
+ if(data&&Array.isArray(data.items))return data.items;
+ if(data&&Array.isArray(data.data))return data.data;
+ if(data&&first(data,["request_id","id"]))return [data];
+ return [];
+}
+function medicineId(r){return first(r,["medicine_id","catalogue_medicine_id"])}
+function requestId(r){return first(r,["request_id","id"])}
+function hasStock(r){const id=medicineId(r);return !!id&&Number(stockByMedicine.get(id)||0)>0}
+function stockLabel(r){const id=medicineId(r);if(!id)return "No catalogue match — Available is not permitted";const qty=Number(stockByMedicine.get(id)||0);return qty>0?"Positive unexpired stock found ("+qty+" units)": "No positive unexpired stock currently found";}
+function render(){
+ const root=el("requests");root.replaceChildren();
+ if(!requests.length){text(root,"div","No open, unexpired medicine availability requests are currently routed to this pharmacy.","empty");return}
+ requests.forEach(r=>{
+  const card=document.createElement("article");card.className="request";
+  const name=first(r,["medicine_name","requested_medicine_name","medicine","name"])||"Medicine name not supplied";
+  text(card,"h3",name);
+  const meta=document.createElement("div");meta.className="meta";
+  const fields=[
+   ["Strength",first(r,["medicine_strength","strength"])],
+   ["Dosage form",first(r,["dosage_form","medicine_form"])],
+   ["Requested quantity",[(first(r,["quantity","requested_quantity"])??""),(first(r,["quantity_unit","unit","requested_unit"])??"")].filter(Boolean).join(" ")],
+   ["District",first(r,["district","selected_district"])],
+   ["Submitted",first(r,["created_at","submitted_at"])],
+   ["Expires",first(r,["expires_at","expiry_at"])]
+  ];
+  fields.forEach(([label,value])=>{const d=document.createElement("div");text(d,"strong",label);text(d,"span",value==null?"Not provided":label==="Submitted"||label==="Expires"?new Date(value).toLocaleString():value);meta.appendChild(d)});
+  card.appendChild(meta);
+  const stock=text(card,"p",stockLabel(r),"muted");
+  const existing=first(r,["response_status","current_response_status","status_response"]);
+  if(existing){const resp=text(card,"div","Your latest response: "+existing,"response");const note=first(r,["response_note","current_response_note"]);if(note)text(resp,"span","Note: "+note)}
+  if(!["owner","pharmacist"].includes(staffRole)){
+   text(card,"p","Read-only access: only pharmacy owners and pharmacists can respond.","warning");root.appendChild(card);return;
+  }
+  const label=document.createElement("label");label.textContent="Your pharmacy response";card.appendChild(label);
+  const select=document.createElement("select");
+  [["","Choose a response"],["available","Available"],["can_source","Can source"],["unavailable","Unavailable"]].forEach(([value,title])=>{const opt=document.createElement("option");opt.value=value;opt.textContent=title;if(value==="available"&&!hasStock(r))opt.disabled=true;select.appendChild(opt)});
+  if(existing&&["available","can_source","unavailable"].includes(existing))select.value=existing;
+  card.appendChild(select);
+  const noteLabel=document.createElement("label");noteLabel.textContent="Optional note (no patient details)";card.appendChild(noteLabel);
+  const note=document.createElement("textarea");note.maxLength=500;note.placeholder="For example, expected sourcing timeframe. Do not enter patient or prescription information.";const oldNote=first(r,["response_note","current_response_note"]);if(oldNote)note.value=oldNote;card.appendChild(note);
+  const btn=document.createElement("button");btn.textContent="Submit pharmacy response";card.appendChild(btn);
+  const result=document.createElement("p");result.className="message";card.appendChild(result);
+  if(!medicineId(r)){stock.className="muted warning"}
+  btn.addEventListener("click",async()=>{
+   const id=requestId(r),status=select.value,detail=note.value.trim();
+   if(!id){result.textContent="The request identifier was not returned by the inbox function. No response was submitted.";return}
+   if(!status){result.textContent="Choose Available, Can source, or Unavailable.";return}
+   if(status==="available"&&!hasStock(r)){result.textContent="Available is blocked because this pharmacy has no confirmed positive, unexpired stock for this matched medicine. No response was submitted.";return}
+   btn.disabled=true;result.textContent="Submitting response…";
+   try{
+    const {data,error}=await client.rpc("respond_to_medicine_availability_request",{p_request_id:id,p_response_status:status,p_note:detail||null});
+    if(error){result.textContent="Response not saved: "+error.message;return}
+    result.textContent="Response saved. No stock was changed and no customer notification was sent.";
+    await loadRequests();
+   }catch(e){result.textContent="The response could not be confirmed. Refresh the inbox before trying again."}
+   finally{btn.disabled=false}
+  });
+  root.appendChild(card);
+ });
+}
+async function loadRequests(){
+ el("refresh").disabled=true;el("message").textContent="Loading pharmacy requests…";
+ const {data,error}=await client.rpc("list_medicine_availability_requests");
+ if(error){el("message").textContent="Could not load the pharmacy inbox: "+error.message;el("refresh").disabled=false;return}
+ requests=normalizeRows(data);
+ const medIds=[...new Set(requests.map(medicineId).filter(Boolean))];
+ stockByMedicine=new Map();
+ if(medIds.length){
+  const {data:inv,error:ie}=await client.from("pharmacy_inventory").select("id,medicine_id,is_active").eq("pharmacy_id",pharmacyId).eq("is_active",true).in("medicine_id",medIds);
+  if(ie){el("message").textContent="Requests loaded, but stock could not be checked. Available responses are disabled until stock can be verified.";stockByMedicine=new Map()}
+  else{
+   const invRows=inv||[],invIds=invRows.map(x=>x.id);
+   if(invIds.length){
+    const today=new Date().toISOString().slice(0,10);
+    const {data:batches,error:be}=await client.from("inventory_batches").select("inventory_id,quantity_on_hand,expiry_date").in("inventory_id",invIds).gt("quantity_on_hand",0).gte("expiry_date",today);
+    if(be){el("message").textContent="Requests loaded, but unexpired stock could not be checked. Available responses are disabled until stock can be verified."}
+    else{
+     const invToMed=new Map(invRows.map(x=>[x.id,x.medicine_id]));
+     (batches||[]).forEach(b=>{const mid=invToMed.get(b.inventory_id);if(mid)stockByMedicine.set(mid,(stockByMedicine.get(mid)||0)+Number(b.quantity_on_hand||0))});
+    }
+   }
+  }
+ }
+ render();
+ if(!el("message").textContent.startsWith("Requests loaded"))el("message").textContent=requests.length+" open request(s) loaded. This inbox is staging-only; no notifications or stock changes occur.";
+ el("refresh").disabled=false;
+}
+async function initialise(){
+ const {data:s,error:se}=await client.auth.getSession(),session=s&&s.session;
+ if(se||!session){el("identity").textContent="No active sign-in. Sign in through the main pharmacist portal, then open this page in the same browser.";el("requests").replaceChildren();el("refresh").disabled=true;return}
+ const {data:u,error:ue}=await client.auth.getUser();
+ if(ue||!u.user){el("identity").textContent="Unable to verify your signed-in account. Please sign in again.";return}
+ const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();
+ if(me||!m){el("identity").textContent="No pharmacy staff membership was found.";return}
+ pharmacyId=m.pharmacy_id;staffRole=m.role;staffUserId=u.user.id;
+ const {data:p,error:pe}=await client.from("pharmacies").select("name,district,is_verified").eq("id",pharmacyId).maybeSingle();
+ if(pe||!p){el("identity").textContent="Could not load your assigned pharmacy.";return}
+ el("identity").textContent="Signed in as: "+u.user.email+" · "+p.name+" · Role: "+staffRole+" · "+p.district;
+ if(p.is_verified!==true){el("message").textContent="This pharmacy is not currently verified. Its request inbox is unavailable.";return}
+ el("refresh").disabled=false;await loadRequests();
+}
+el("refresh").addEventListener("click",loadRequests);
+client.auth.onAuthStateChange((_event,session)=>{if(!session){el("identity").textContent="Signed out. Sign in through the main pharmacist portal.";el("requests").replaceChildren();el("refresh").disabled=true}});
+initialise();
+</script>
+</body></html>
