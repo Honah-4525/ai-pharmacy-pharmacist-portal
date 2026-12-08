@@ -842,7 +842,39 @@
   });
 
   el("refresh").addEventListener("click",refreshAll);
-  el("logout").addEventListener("click",async()=>{await client.auth.signOut();el("app").classList.add("hidden");el("identity").textContent="Signed out.";message("topMessage","Please sign in again through the main pharmacist portal.");});
+  el("logout").addEventListener("click",async()=>{
+    const pending=readPendingAdjustment();
+    if(pending && pending.requestId) {
+      const proceed=window.confirm(
+        "A stock adjustment still has an unconfirmed result.\n\n" +
+        "For safety, its original request ID and details will remain saved on this device, " +
+        "so the same account can recover the result by signing back in and retrying the exact request.\n\n" +
+        "Do not clear this browser's site data or submit a different adjustment until the request is resolved.\n\n" +
+        "Sign out and keep the pending request?"
+      );
+      if(!proceed) {
+        message("adjustMessage","Sign-out cancelled. Resolve the saved adjustment request before leaving this account.");
+        return;
+      }
+    }
+    el("logout").disabled=true;
+    try {
+      const {error}=await client.auth.signOut();
+      if(error) {
+        message("topMessage","Sign-out could not be completed: "+error.message);
+        return;
+      }
+      el("app").classList.add("hidden");
+      el("identity").textContent="Signed out.";
+      message("topMessage",pending && pending.requestId
+        ? "Signed out. An unresolved adjustment request remains saved on this device for this pharmacy and account. Sign back in with the same account and resolve it before making another adjustment."
+        : "Please sign in again through the main pharmacist portal.");
+    } catch(e) {
+      message("topMessage","Sign-out could not be completed. Please try again.");
+    } finally {
+      el("logout").disabled=false;
+    }
+  });
   client.auth.onAuthStateChange((_event,session)=>{if(!session){el("app").classList.add("hidden");el("identity").textContent="No active session."; }});
   initialise();
 </script>
