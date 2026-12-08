@@ -54,7 +54,7 @@ function normalizeRows(data){
  return [];
 }
 function medicineId(r){return first(r,["medicine_id","catalogue_medicine_id"])}
-function requestId(r){return first(r,["request_id","id"])}
+function routeId(r){return first(r,["route_id"])}
 function hasStock(r){const id=medicineId(r);return !!id&&Number(stockByMedicine.get(id)||0)>0}
 function stockLabel(r){const id=medicineId(r);if(!id)return "No catalogue match — Available is not permitted";const qty=Number(stockByMedicine.get(id)||0);return qty>0?"Positive unexpired stock found ("+qty+" units)": "No positive unexpired stock currently found";}
 function render(){
@@ -96,13 +96,13 @@ function render(){
   const result=document.createElement("p");result.className="message";card.appendChild(result);
   if(!medicineId(r)){stock.className="muted warning"}
   btn.addEventListener("click",async()=>{
-   const id=requestId(r),status=select.value,detail=note.value.trim();
+   const id=routeId(r),status=select.value,detail=note.value.trim();
    if(!id){result.textContent="The request identifier was not returned by the inbox function. No response was submitted.";return}
    if(!status){result.textContent="Choose Available, Can source, or Unavailable.";return}
    if(status==="available"&&!hasStock(r)){result.textContent="Available is blocked because this pharmacy has no confirmed positive, unexpired stock for this matched medicine. No response was submitted.";return}
    btn.disabled=true;result.textContent="Submitting response…";
    try{
-    const {data,error}=await client.rpc("respond_to_medicine_availability_request",{p_request_id:id,p_response_status:status,p_note:detail||null});
+    const {data,error}=await client.rpc("respond_to_medicine_availability_request",{p_route_id:id,p_response_status:status,p_response_note:detail||null});
     if(error){result.textContent="Response not saved: "+error.message;return}
     result.textContent="Response saved. No stock was changed and no customer notification was sent.";
     await loadRequests();
