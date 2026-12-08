@@ -86,7 +86,7 @@ async function selectBatchPhoto(file){
  let bitmap=null;
  try{
   bitmap=await createImageBitmap(file);
-  const maxDimension=1800;
+  const maxDimension=2600;
   const scale=Math.min(1,maxDimension/Math.max(bitmap.width,bitmap.height));
   const canvas=document.createElement("canvas");
   canvas.width=Math.max(1,Math.round(bitmap.width*scale));
@@ -95,7 +95,7 @@ async function selectBatchPhoto(file){
   if(!ctx)throw new Error("This browser could not prepare the photo. Use manual entry or try another image.");
   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
   bitmap.close();bitmap=null;
-  const compressed=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.82));
+  const compressed=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.88));
   if(!compressed)throw new Error("Photo compression failed in this browser. Use manual entry or choose an existing image.");
   batchPhotoFile=compressed;
   batchPhotoUrl=URL.createObjectURL(compressed);
