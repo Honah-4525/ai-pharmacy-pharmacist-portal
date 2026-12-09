@@ -25,6 +25,7 @@ body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color
 </div>
 <div id="dashboard" hidden>
 <div class="card"><h2>Inventory health</h2><p class="muted">Available units exclude expired batches and quarantined returned stock. Retail value is an estimate based on current selling prices, not purchase cost, profit or accounting valuation.</p><div id="inventoryMetrics" class="grid"></div></div>
+<div class="card"><h2>Medicine Supply Pressure</h2><p class="muted">Read-only intelligence from seju_medicine_supply_pressure_v1 for this pharmacy. Recorded batch quantities are not independently verified availability. Expired quantities are shown separately; supplier outstanding quantities are not added to stock.</p><div id="supplyMetrics" class="grid"></div><div id="supplyPressure" class="table-wrap"></div><p id="supplyNote" class="muted">Loading supply-pressure evidence…</p></div>
 <div class="card"><h2>Batch expiry exposure</h2><div id="expiry"></div><p><a class="nav secondary" href="expiry-risk.html">Open detailed expiry risk report</a>
     <a class="nav secondary" href="daily-summary.html">Open daily business summary</a></p></div>
 <div class="card"><h2>Stock reconciliation</h2><p class="muted">Shows the latest 20 stocktake sessions. Variance is physical count minus the original system snapshot. An in-progress session does not change stock.</p><div id="stocktakeMetrics" class="grid"></div><div id="stocktakes" class="table-wrap"></div></div>
@@ -73,6 +74,49 @@ async function refresh(){
   const im=el("inventoryMetrics");im.replaceChildren(metric("Available units",String(units),"Non-expired, non-quarantined stock"),metric("Estimated retail value",money(value),unpriced?unpriced+" units without a selling price":"Current selling prices"),metric("Low-stock items",String(low),"At or below reorder level"),metric("Out-of-stock items",String(out),"Active records with no usable units"),metric("Inactive records",String(inactive),"Not included in active stock alerts"));
   const exp=[];batches.filter(b=>Number(b.quantity_on_hand)>0).forEach(b=>{const i=invMap.get(b.inventory_id),name=i?(medName.get(i.medicine_id)||"Medicine"):"Medicine";let flag="";if(!b.expiry_date||b.expiry_date<today)flag="EXPIRED / DATE MISSING";else if(b.expiry_date<=d30)flag="WITHIN 30 DAYS";else if(b.expiry_date<=d90)flag="31–90 DAYS";if(flag)exp.push([name,b.batch_number,b.quantity_on_hand,b.expiry_date||"—",flag]);});
   el("expiry").replaceChildren(table(["Medicine","Batch","Units","Expiry","Warning"],exp,"No positive-quantity batches require expiry attention."));
+  try{
+   const spr=await client.from("seju_medicine_supply_pressure_v1").select("*").eq("pharmacy_id",pharmacyId).order("generic_name",{ascending:true});
+   if(spr.error)throw spr.error;
+   const pressure=spr.data||[],activePressure=pressure.filter(x=>x.is_active);
+   const below=activePressure.filter(x=>Number(x.recorded_units_below_reorder_level)>0);
+   const expiring=activePressure.filter(x=>Number(x.recorded_quantity_expiring_within_90_days)>0);
+   const partial=activePressure.filter(x=>Number(x.partially_received_order_count)>0);
+   const missingDates=activePressure.reduce((n,x)=>n+Number(x.partially_received_lines_missing_expected_date||0),0);
+   const missingExpiry=activePressure.reduce((n,x)=>n+Number(x.batches_missing_expiry_date||0),0);
+   const noBatches=activePressure.filter(x=>x.has_no_recorded_batches).length;
+   const smi=el("supplyMetrics");
+   smi.replaceChildren(
+    metric("Active medicine records",String(activePressure.length),"In this pharmacy"),
+    metric("Below reorder threshold",String(below.length),"Based on recorded batch quantities"),
+    metric("With stock expiring within 90 days",String(expiring.length),"Expiry exposure, not a shortage"),
+    metric("Partially received orders",String(partial.reduce((n,x)=>n+Number(x.partially_received_order_count||0),0)),"Only statuses explicitly identified as partially received"),
+    metric("Candidate outstanding units",String(partial.reduce((n,x)=>n+Number(x.candidate_outstanding_base_quantity||0),0)),"Supplier-order evidence; not added to recorded stock"),
+    metric("Missing expected delivery dates",String(missingDates),"Partial receipt lines only"),
+    metric("Batches missing expiry",String(missingExpiry),"Data-quality warning"),
+    metric("Active records without batches",String(noBatches),"Data-quality warning")
+   );
+   const pressureRows=pressure.map(x=>[
+    [x.generic_name,x.brand_name,x.strength,x.dosage_form].filter(Boolean).join(" / "),
+    x.is_active?"Active":"Inactive",
+    x.recorded_batch_quantity,
+    x.recorded_expired_quantity,
+    x.recorded_units_below_reorder_level,
+    x.recorded_quantity_expiring_within_90_days,
+    x.partially_received_order_count,
+    x.candidate_outstanding_base_quantity,
+    x.partially_received_lines_missing_expected_date,
+    Number(x.batches_missing_expiry_date)>0?"Expiry missing":(x.has_no_recorded_batches?"No batches":"—")
+   ]);
+   el("supplyPressure").replaceChildren(table(
+    ["Medicine","Status","Recorded units","Expired units","Below reorder units","Expiring ≤90 days","Partial orders","Candidate outstanding","Missing expected dates","Data warning"],
+    pressureRows,"No medicine supply-pressure records found for this pharmacy."
+   ));
+   el("supplyNote").textContent="Evidence is limited to the current pharmacy records. Recorded units include expired stock; expired units are separately disclosed. This view does not calculate movement-reconciled stock, quarantine-adjusted availability, actual demand, or supplier reliability. Candidate outstanding quantities are estimates from partially received order lines only. Synthetic staging data must not be interpreted as real-world market evidence.";
+  }catch(supplyError){
+   el("supplyMetrics").replaceChildren(metric("Supply-pressure data","Unavailable","The view could not be read for this account."));
+   el("supplyPressure").replaceChildren(node("p","Supply-pressure data could not be loaded: "+(supplyError.message||String(supplyError)),"warning"));
+   el("supplyNote").textContent="Other dashboard sections can still load. Check view grants, RLS and the signed-in pharmacy membership before changing permissions.";
+  }
   const sr=await client.from("inventory_stocktake_sessions").select("id,status,started_at,approved_at").eq("pharmacy_id",pharmacyId).order("started_at",{ascending:false}).limit(20);if(sr.error)throw sr.error;
   const sessions=sr.data||[],sessionIds=sessions.map(s=>s.id);let lines=[];
   if(sessionIds.length){const lr=await client.from("inventory_stocktake_lines").select("session_id,system_quantity,counted_quantity").eq("pharmacy_id",pharmacyId).in("session_id",sessionIds);if(lr.error)throw lr.error;lines=lr.data||[];}
