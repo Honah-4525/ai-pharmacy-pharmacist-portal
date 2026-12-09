@@ -26,6 +26,7 @@ body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color
 <div id="dashboard" hidden>
 <div class="card"><h2>Inventory health</h2><p class="muted">Available units exclude expired batches and quarantined returned stock. Retail value is an estimate based on current selling prices, not purchase cost, profit or accounting valuation.</p><div id="inventoryMetrics" class="grid"></div></div>
 <div class="card"><h2>Medicine Supply Pressure</h2><p class="muted">Read-only intelligence from seju_medicine_supply_pressure_v1 for this pharmacy. Recorded batch quantities are not independently verified availability. Expired quantities are shown separately; supplier outstanding quantities are not added to stock.</p><div id="supplyMetrics" class="grid"></div><div id="supplyPressure" class="table-wrap"></div><p id="supplyNote" class="muted">Loading supply-pressure evidence…</p></div>
+<div class="card"><h2>Inventory integrity confidence</h2><p class="muted">Read-only comparison of each batch's current recorded quantity against its linked movement history. A match is not proof of complete history or physical stock. Movements without a batch link are outside this batch-level check.</p><div id="integrityMetrics" class="grid"></div><div id="integrityTable" class="table-wrap"></div><p id="integrityNote" class="muted">Loading batch movement reconciliation…</p></div>
 <div class="card"><h2>Batch expiry exposure</h2><div id="expiry"></div><p><a class="nav secondary" href="expiry-risk.html">Open detailed expiry risk report</a>
     <a class="nav secondary" href="daily-summary.html">Open daily business summary</a></p></div>
 <div class="card"><h2>Stock reconciliation</h2><p class="muted">Shows the latest 20 stocktake sessions. Variance is physical count minus the original system snapshot. An in-progress session does not change stock.</p><div id="stocktakeMetrics" class="grid"></div><div id="stocktakes" class="table-wrap"></div></div>
@@ -116,6 +117,43 @@ async function refresh(){
    el("supplyMetrics").replaceChildren(metric("Supply-pressure data","Unavailable","The view could not be read for this account."));
    el("supplyPressure").replaceChildren(node("p","Supply-pressure data could not be loaded: "+(supplyError.message||String(supplyError)),"warning"));
    el("supplyNote").textContent="Other dashboard sections can still load. Check view grants, RLS and the signed-in pharmacy membership before changing permissions.";
+  }
+  try{
+   const integrityResult=await client.from("seju_inventory_integrity_v1")
+    .select("batch_number,current_recorded_quantity,movement_count,net_movement_quantity,quantity_difference,integrity_status")
+    .eq("pharmacy_id",pharmacyId)
+    .order("batch_number",{ascending:true});
+   if(integrityResult.error)throw integrityResult.error;
+   const integrityRows=integrityResult.data||[];
+   const matching=integrityRows.filter(x=>x.integrity_status==="MATCHES_RECORDED_MOVEMENTS").length;
+   const originUnknown=integrityRows.filter(x=>x.integrity_status==="ORIGIN_NOT_RECORDED").length;
+   const noHistory=integrityRows.filter(x=>x.integrity_status==="NO_MOVEMENT_HISTORY").length;
+   const mismatches=integrityRows.filter(x=>x.integrity_status==="QUANTITY_MISMATCH").length;
+   el("integrityMetrics").replaceChildren(
+    metric("Batches checked",String(integrityRows.length),"Assigned pharmacy only"),
+    metric("Matches recorded movements",String(matching),"Quantity totals agree"),
+    metric("Positive stock with no history",String(originUnknown),"Origin not recorded"),
+    metric("Quantity mismatches",String(mismatches),"Requires investigation"),
+    metric("Zero stock, no history",String(noHistory),"No linked movement records")
+   );
+   const integrityTableRows=integrityRows.map(x=>[
+    x.batch_number,
+    x.current_recorded_quantity,
+    x.movement_count,
+    x.net_movement_quantity,
+    x.quantity_difference,
+    x.integrity_status
+   ]);
+   el("integrityTable").replaceChildren(table(
+    ["Batch","Current units","Movements","Movement net","Difference","Integrity status"],
+    integrityTableRows,
+    "No inventory batches found for this pharmacy."
+   ));
+   el("integrityNote").textContent="This is a movement-history consistency signal, not a physical stock verification or proof that all historical events were recorded. Positive stock without linked movements is an unknown-origin traceability gap, not proof of wrongdoing. No stock is changed.";
+  }catch(integrityError){
+   el("integrityMetrics").replaceChildren(metric("Integrity data","Unavailable","Check view access and underlying RLS for this signed-in pharmacy."));
+   el("integrityTable").replaceChildren(node("p","Inventory integrity data could not be loaded: "+(integrityError.message||String(integrityError)),"warning"));
+   el("integrityNote").textContent="Other dashboard sections can still load. Do not broaden permissions to work around an access error.";
   }
   const sr=await client.from("inventory_stocktake_sessions").select("id,status,started_at,approved_at").eq("pharmacy_id",pharmacyId).order("started_at",{ascending:false}).limit(20);if(sr.error)throw sr.error;
   const sessions=sr.data||[],sessionIds=sessions.map(s=>s.id);let lines=[];
