@@ -6,13 +6,13 @@
 <title>SEJU Health | Staging Security Isolation Test</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-:root{color-scheme:light}body{font-family:Arial,sans-serif;background:#f3f6f8;color:#172b3a;margin:0;padding:16px}.wrap{max-width:900px;margin:18px auto}.card{background:#fff;border-radius:12px;padding:18px;margin:0 0 14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:23px}.muted{color:#60717e;font-size:13px;line-height:1.5}.warning{background:#fff4df;border-left:4px solid #c18a28;padding:12px;border-radius:7px}.status{font-weight:bold}.result{border:1px solid #e1e7eb;border-radius:8px;padding:12px;margin:9px 0}.pass{border-left:5px solid #21834a}.fail{border-left:5px solid #bd3434}.unknown{border-left:5px solid #c18a28}button{background:#087b70;color:white;border:0;border-radius:7px;padding:12px 16px;font-weight:bold}button:disabled{opacity:.55}code{overflow-wrap:anywhere}
+:root{color-scheme:light}body{font-family:Arial,sans-serif;background:#f3f6f8;color:#172b3a;margin:0;padding:16px}.wrap{max-width:900px;margin:18px auto}.card{background:#fff;border-radius:12px;padding:18px;margin:0 0 14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}h1{color:#087b70;font-size:23px}.muted{color:#60717e;font-size:13px;line-height:1.5}.warning{background:#fff4df;border-left:4px solid #c18a28;padding:12px;border-radius:7px}.status{font-weight:bold}.result{border:1px solid #e1e7eb;border-radius:8px;padding:12px;margin:9px 0}.pass{border-left:5px solid #21834a}.fail{border-left:5px solid #bd3434}.unknown{border-left:5px solid #c18a28}button{background:#087b70;color:white;border:0;border-radius:7px;padding:12px 16px;font-weight:bold}button:disabled{opacity:.55}
 </style>
 </head>
 <body><main class="wrap">
 <section class="card">
 <h1>SEJU Health — Security &amp; Privacy Assurance</h1>
-<p>Cross-pharmacy isolation check · synthetic staging environment only</p>
+<p>Bidirectional cross-pharmacy isolation check · synthetic staging environment only</p>
 <p class="warning"><strong>STAGING ONLY · READ-ONLY · NO REAL PATIENT DATA</strong><br>This page makes authenticated SELECT requests only. It does not create, edit or delete records, change stock, or send notifications. Do not use this page with real pharmacy or patient data.</p>
 <p id="identity" class="muted">Checking the existing staging sign-in…</p>
 <button id="run" disabled>Run read-only isolation test</button>
@@ -24,7 +24,7 @@
 </section>
 <section class="card">
 <h2>How to interpret this check</h2>
-<p class="muted">PASS means the signed-in Pharmacy 004 account could read its own expected synthetic records while the known Pharmacy 003 records were not returned by these direct queries. FAIL means a foreign record was returned or the expected own record was missing. INCONCLUSIVE means the query or account check could not be completed. A PASS is evidence for these specific tables and test identities only; it is not a complete security audit or proof that the whole platform is secure.</p>
+<p class="muted">The page detects which of the two designated synthetic test pharmacies is signed in, then checks that account's own known inventory and verifies that the other pharmacy's known records are not returned. Run once while signed in as Pharmacy 003 and again while signed in as Pharmacy 004. FAIL means a foreign record was returned or the expected own inventory or batch was missing. INCONCLUSIVE means the account check or a query could not be completed. A PASS is evidence for these specific tables and test identities only; it is not a complete security audit or proof that the whole platform is secure.</p>
 <p class="muted">Test scope: pharmacy_inventory, inventory_batches and inventory_movements. This page does not test writes, RPCs, Edge Functions, storage, supplier records or other tables.</p>
 </section>
 </main>
@@ -34,12 +34,11 @@ const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
 const el=id=>document.getElementById(id);
-const PHARMACY_A="41304c43-b2fd-46f9-b089-6a7844ca62e3";
-const PHARMACY_B="e7c64544-fef9-4f76-a62c-3713b97ba28a";
-const INVENTORY_A="0d008ad0-7e7c-461a-87f0-7c6089362055";
-const INVENTORY_B="0de269c1-7867-436a-8b7f-6e2564388a17";
-let ready=false;
-
+const TENANTS={
+ "41304c43-b2fd-46f9-b089-6a7844ca62e3":{label:"Pharmacy 003",foreignLabel:"Pharmacy 004",inventory:"0d008ad0-7e7c-461a-87f0-7c6089362055",foreignInventory:"0de269c1-7867-436a-8b7f-6e2564388a17"},
+ "e7c64544-fef9-4f76-a62c-3713b97ba28a":{label:"Pharmacy 004",foreignLabel:"Pharmacy 003",inventory:"0de269c1-7867-436a-8b7f-6e2564388a17",foreignInventory:"0d008ad0-7e7c-461a-87f0-7c6089362055"}
+};
+let ready=false,activeTenant=null;
 function resultCard(title,detail,state){
  const d=document.createElement("div");d.className="result "+state;
  const h=document.createElement("strong");h.textContent=title+" — "+state.toUpperCase();
@@ -58,37 +57,38 @@ async function initialise(){
   if(ue||!u||!u.user){el("identity").textContent="Unable to verify the signed-in account. Please sign in again.";return;}
   const {data:m,error:me}=await client.from("pharmacy_staff").select("pharmacy_id,role").eq("id",u.user.id).maybeSingle();
   if(me||!m){el("identity").textContent="Could not verify a pharmacy staff membership.";return;}
-  if(m.pharmacy_id!==PHARMACY_B){el("identity").textContent="This test must be run while signed in to the designated synthetic Pharmacy 004 account. No test queries were run.";return;}
-  if(!["owner","pharmacist"].includes(m.role)){el("identity").textContent="Access restricted to the Pharmacy 004 owner or pharmacist. No test queries were run.";return;}
+  activeTenant=TENANTS[m.pharmacy_id];
+  if(!activeTenant){el("identity").textContent="This test is limited to the two designated synthetic test pharmacies. No test queries were run.";return;}
+  if(!["owner","pharmacist"].includes(m.role)){el("identity").textContent="Access restricted to a designated test pharmacy owner or pharmacist. No test queries were run.";return;}
   const {data:p,error:pe}=await client.from("pharmacies").select("name").eq("id",m.pharmacy_id).maybeSingle();
   if(pe||!p){el("identity").textContent="Could not confirm the assigned pharmacy name.";return;}
-  el("identity").textContent="Verified signed-in account: "+u.user.email+" · "+p.name+" · role: "+m.role;
+  el("identity").textContent="Verified signed-in account: "+u.user.email+" · "+p.name+" · role: "+m.role+" · test direction: "+activeTenant.label+" → "+activeTenant.foreignLabel;
   ready=true;el("run").disabled=false;el("overall").textContent="Account verified. Ready to run.";
  }catch(e){el("identity").textContent="Account verification failed: "+(e.message||String(e));}
 }
 async function runTest(){
- if(!ready)return;
+ if(!ready||!activeTenant)return;
  el("run").disabled=true;el("overall").textContent="Running authenticated read-only SELECT checks…";
- const items=[];
+ const items=[],own=activeTenant.inventory,foreign=activeTenant.foreignInventory;
  try{
-  const inv=await client.from("pharmacy_inventory").select("id,pharmacy_id").in("id",[INVENTORY_A,INVENTORY_B]);
+  const inv=await client.from("pharmacy_inventory").select("id,pharmacy_id").in("id",[own,foreign]);
   if(inv.error)throw new Error("pharmacy_inventory query: "+inv.error.message);
-  const ownInv=(inv.data||[]).filter(x=>x.id===INVENTORY_B);
-  const foreignInv=(inv.data||[]).filter(x=>x.id===INVENTORY_A);
-  items.push({title:"Inventory isolation",state:foreignInv.length?"fail":ownInv.length===1?"pass":"fail",detail:"Expected own Pharmacy 004 inventory rows: 1; returned: "+ownInv.length+". Foreign Pharmacy 003 rows returned: "+foreignInv.length+"."});
+  const ownInv=(inv.data||[]).filter(x=>x.id===own);
+  const foreignInv=(inv.data||[]).filter(x=>x.id===foreign);
+  items.push({title:"Inventory isolation",state:foreignInv.length?"fail":ownInv.length===1?"pass":"fail",detail:"Expected own "+activeTenant.label+" inventory rows: 1; returned: "+ownInv.length+". Foreign "+activeTenant.foreignLabel+" rows returned: "+foreignInv.length+"."});
   const [batches,movements]=await Promise.all([
-   client.from("inventory_batches").select("id,inventory_id").in("inventory_id",[INVENTORY_A,INVENTORY_B]),
-   client.from("inventory_movements").select("inventory_id").in("inventory_id",[INVENTORY_A,INVENTORY_B])
+   client.from("inventory_batches").select("id,inventory_id").in("inventory_id",[own,foreign]),
+   client.from("inventory_movements").select("inventory_id").in("inventory_id",[own,foreign])
   ]);
   if(batches.error)throw new Error("inventory_batches query: "+batches.error.message);
   if(movements.error)throw new Error("inventory_movements query: "+movements.error.message);
-  const ownB=(batches.data||[]).filter(x=>x.inventory_id===INVENTORY_B);
-  const foreignB=(batches.data||[]).filter(x=>x.inventory_id===INVENTORY_A);
-  items.push({title:"Batch isolation",state:foreignB.length?"fail":ownB.length>0?"pass":"fail",detail:"Pharmacy 004 batch rows returned: "+ownB.length+". Pharmacy 003 batch rows returned: "+foreignB.length+"; expected zero foreign rows."});
-  const ownM=(movements.data||[]).filter(x=>x.inventory_id===INVENTORY_B);
-  const foreignM=(movements.data||[]).filter(x=>x.inventory_id===INVENTORY_A);
-  items.push({title:"Stock movement isolation",state:foreignM.length?"fail":"pass",detail:"Pharmacy 004 movement rows returned: "+ownM.length+". Pharmacy 003 movement rows returned: "+foreignM.length+"; expected zero foreign rows. An empty own movement history is not treated as a failure."});
-  const overall=items.some(x=>x.state==="fail")?"FAIL — investigate before any real-data onboarding": "PASS — limited to the three tested tables and these synthetic accounts";
+  const ownB=(batches.data||[]).filter(x=>x.inventory_id===own);
+  const foreignB=(batches.data||[]).filter(x=>x.inventory_id===foreign);
+  items.push({title:"Batch isolation",state:foreignB.length?"fail":ownB.length>0?"pass":"fail",detail:activeTenant.label+" batch rows returned: "+ownB.length+". "+activeTenant.foreignLabel+" batch rows returned: "+foreignB.length+"; expected zero foreign rows."});
+  const ownM=(movements.data||[]).filter(x=>x.inventory_id===own);
+  const foreignM=(movements.data||[]).filter(x=>x.inventory_id===foreign);
+  items.push({title:"Stock movement isolation",state:foreignM.length?"fail":"pass",detail:activeTenant.label+" movement rows returned: "+ownM.length+". "+activeTenant.foreignLabel+" movement rows returned: "+foreignM.length+"; expected zero foreign rows. An empty own movement history is not treated as a failure."});
+  const overall=items.some(x=>x.state==="fail")?"FAIL — investigate before any real-data onboarding":"PASS — limited to the three tested tables and these synthetic accounts";
   showResults(items,overall);
  }catch(e){
   items.push({title:"Test execution",state:"unknown",detail:e.message||String(e)});
@@ -96,7 +96,7 @@ async function runTest(){
  }finally{el("run").disabled=false;}
 }
 el("run").addEventListener("click",runTest);
-client.auth.onAuthStateChange((_event,session)=>{if(!session){ready=false;el("run").disabled=true;el("identity").textContent="Signed out. Sign in again through the staging portal.";el("overall").textContent="Test stopped."; }});
+client.auth.onAuthStateChange((_event,session)=>{if(!session){ready=false;activeTenant=null;el("run").disabled=true;el("identity").textContent="Signed out. Sign in again through the staging portal.";el("overall").textContent="Test stopped."; }});
 initialise();
 </script>
 </body></html>
