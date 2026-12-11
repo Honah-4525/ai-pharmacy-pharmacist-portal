@@ -25,7 +25,7 @@
 <section class="card">
 <h2>How to interpret this check</h2>
 <p class="muted">The page detects which of the two designated synthetic test pharmacies is signed in, then checks that account's own known inventory and verifies that the other pharmacy's known records are not returned. Run once while signed in as Pharmacy 003 and again while signed in as Pharmacy 004. FAIL means a foreign record was returned or the expected own inventory or batch was missing. INCONCLUSIVE means the account check or a query could not be completed. A PASS is evidence for these specific tables and test identities only; it is not a complete security audit or proof that the whole platform is secure.</p>
-<p class="muted">Test scope: pharmacy_inventory, inventory_batches, inventory_movements, and one known synthetic prescription file in the private prescriptions bucket. The Storage check uses the current authenticated session and downloads the file into memory only; it never displays, saves, or opens the file. This page does not test writes, RPCs, Edge Functions, supplier records or other tables.</p>
+<p class="muted">Test scope: pharmacy_inventory, inventory_batches, inventory_movements, and one known synthetic prescription file in the private prescriptions bucket. The Storage check uses the current authenticated session and downloads the file into memory only; it never displays, saves, or opens the file. It reports HTTP/status code, error type and message where available. A generic “Object not found” response is treated as inconclusive because Storage may hide inaccessible objects using that response; only an explicit HTTP 403 is counted as a confirmed denial. This page does not test writes, RPCs, Edge Functions, supplier records or other tables.</p>
 </section>
 </main>
 <script>
@@ -90,29 +90,46 @@ async function runTest(){
   const foreignM=(movements.data||[]).filter(x=>x.inventory_id===foreign);
   items.push({title:"Stock movement isolation",state:foreignM.length?"fail":"pass",detail:activeTenant.label+" movement rows returned: "+ownM.length+". "+activeTenant.foreignLabel+" movement rows returned: "+foreignM.length+"; expected zero foreign rows. An empty own movement history is not treated as a failure."});
 
-  // Test the real authenticated Storage API against one known synthetic PDF.
-  // Pharmacy 003 must download its own file; Pharmacy 004 must be denied.
+  // Test the authenticated Storage API against one known synthetic PDF.
+  // Do not treat "Object not found" as proof of authorization denial:
+  // Storage may intentionally hide objects that the caller cannot access.
   try {
    const {data:file,error:fileError}=await client.storage.from("prescriptions").download(PRESCRIPTION_TEST_PATH);
-   if(activeTenant.label==="Pharmacy 003"){
-    if(!fileError&&file instanceof Blob){
-     items.push({title:"Prescription Storage API — own pharmacy access",state:"pass",detail:"Pharmacy 003 successfully downloaded its own known synthetic PDF through the authenticated Storage API. The file was kept in memory and was not opened or saved."});
-    }else if(fileError&&["400","401","403"].includes(String(fileError.statusCode||fileError.status||""))){
-     items.push({title:"Prescription Storage API — own pharmacy access",state:"fail",detail:"Pharmacy 003 was denied access to its own known synthetic PDF. Storage status: "+(fileError.statusCode||fileError.status||"unavailable")+"."});
+   if(!fileError&&file instanceof Blob){
+    if(activeTenant.label==="Pharmacy 003"){
+     items.push({title:"Prescription Storage API — own pharmacy access",state:"pass",detail:"Pharmacy 003 successfully downloaded its own known synthetic PDF through the authenticated Storage API. The file was kept in memory only; it was not opened, saved or displayed."});
     }else{
-     items.push({title:"Prescription Storage API — own pharmacy access",state:"unknown",detail:"The own-file download could not be verified: "+(fileError?.message||"No file was returned.")});
+     items.push({title:"Prescription Storage API — cross-pharmacy access",state:"fail",detail:"Pharmacy 004 unexpectedly downloaded Pharmacy 003's known synthetic PDF. The file was kept in memory only; it was not opened, saved or displayed."});
     }
-   }else if(activeTenant.label==="Pharmacy 004"){
-    if(!fileError&&file instanceof Blob){
-     items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"fail",detail:"Pharmacy 004 unexpectedly downloaded Pharmacy 003's synthetic PDF. The file was kept in memory only; do not open or share it."});
-    }else if(fileError&&["400","401","403"].includes(String(fileError.statusCode||fileError.status||""))){
-     items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"pass",detail:"Pharmacy 004 was denied access to Pharmacy 003's known synthetic PDF. Storage status: "+(fileError.statusCode||fileError.status)+". The API did not return the file."});
+   }else{
+    const status=String(fileError?.statusCode||fileError?.status||"not supplied");
+    const name=String(fileError?.name||"StorageError");
+    const message=String(fileError?.message||"No file was returned.");
+    const detail="HTTP/status: "+status+" · error type: "+name+" · message: "+message+". The Storage API did not return the PDF.";
+    if(activeTenant.label==="Pharmacy 003"){
+     if(status==="403"){
+      items.push({title:"Prescription Storage API — own pharmacy access",state:"fail",detail:"The API explicitly returned a forbidden response for Pharmacy 003's own known file. "+detail});
+     }else if(status==="401"){
+      items.push({title:"Prescription Storage API — own pharmacy access",state:"unknown",detail:"The request appears unauthenticated or the session may be expired. Sign in again and rerun. "+detail});
+     }else{
+      items.push({title:"Prescription Storage API — own pharmacy access",state:"unknown",detail:"The own-file request failed, but the response does not establish whether the cause is authorization, object lookup or another Storage error. "+detail});
+     }
     }else{
-     items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"unknown",detail:"The request failed, but the response did not clearly establish an authorization denial: "+(fileError?.message||"No file was returned.")});
+     if(status==="403"){
+      items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"pass",detail:"The Storage API explicitly returned HTTP 403 Forbidden and did not return the foreign PDF. "+detail});
+     }else if(status==="401"){
+      items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"unknown",detail:"The request appears unauthenticated or the session may be expired; this is not evidence of cross-pharmacy isolation. Sign in again and rerun. "+detail});
+     }else if(status==="400"&&/object not found/i.test(message)){
+      items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"unknown",detail:"The API returned an Object not found response. Supabase Storage can conceal an inaccessible object this way, so this is consistent with access being blocked, but it does not explicitly prove an authorization denial. "+detail});
+     }else if(status==="404"){
+      items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"unknown",detail:"The API returned not found. Because this test uses a known file, the response still does not distinguish object lookup from authorization behavior. "+detail});
+     }else{
+      items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"unknown",detail:"The request failed, but the response does not clearly establish an authorization denial. "+detail});
+     }
     }
    }
   }catch(storageTestError){
-   items.push({title:"Prescription Storage API check",state:"unknown",detail:storageTestError.message||String(storageTestError)});
+   items.push({title:"Prescription Storage API check",state:"unknown",detail:"Storage request threw an error: "+(storageTestError.message||String(storageTestError))});
   }
   const overall=items.some(x=>x.state==="fail")?"FAIL — investigate before any real-data onboarding":items.some(x=>x.state==="unknown")?"INCONCLUSIVE — one or more checks could not be verified":"PASS — limited to the tested tables, one synthetic file and these two test identities";
   showResults(items,overall);
