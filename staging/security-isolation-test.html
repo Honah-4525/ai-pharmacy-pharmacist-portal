@@ -12,7 +12,7 @@
 <body><main class="wrap">
 <section class="card">
 <h1>SEJU Health — Security &amp; Privacy Assurance</h1>
-<p>Bidirectional cross-pharmacy isolation check · synthetic staging environment only</p>
+<p>Bidirectional pharmacy isolation and prescription Storage API check · synthetic staging environment only</p>
 <p class="warning"><strong>STAGING ONLY · READ-ONLY · NO REAL PATIENT DATA</strong><br>This page makes authenticated SELECT requests only. It does not create, edit or delete records, change stock, or send notifications. Do not use this page with real pharmacy or patient data.</p>
 <p id="identity" class="muted">Checking the existing staging sign-in…</p>
 <button id="run" disabled>Run read-only isolation test</button>
@@ -25,13 +25,14 @@
 <section class="card">
 <h2>How to interpret this check</h2>
 <p class="muted">The page detects which of the two designated synthetic test pharmacies is signed in, then checks that account's own known inventory and verifies that the other pharmacy's known records are not returned. Run once while signed in as Pharmacy 003 and again while signed in as Pharmacy 004. FAIL means a foreign record was returned or the expected own inventory or batch was missing. INCONCLUSIVE means the account check or a query could not be completed. A PASS is evidence for these specific tables and test identities only; it is not a complete security audit or proof that the whole platform is secure.</p>
-<p class="muted">Test scope: pharmacy_inventory, inventory_batches and inventory_movements. This page does not test writes, RPCs, Edge Functions, storage, supplier records or other tables.</p>
+<p class="muted">Test scope: pharmacy_inventory, inventory_batches, inventory_movements, and one known synthetic prescription file in the private prescriptions bucket. The Storage check uses the current authenticated session and downloads the file into memory only; it never displays, saves, or opens the file. This page does not test writes, RPCs, Edge Functions, supplier records or other tables.</p>
 </section>
 </main>
 <script>
 "use strict";
 const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+const PRESCRIPTION_TEST_PATH="41304c43-b2fd-46f9-b089-6a7844ca62e3/2a770e7d-28ef-4973-a3e2-90653e325c83/c0b5bd15-5226-4e83-aeb8-e0fa41002202.pdf";
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
 const el=id=>document.getElementById(id);
 const TENANTS={
@@ -88,7 +89,32 @@ async function runTest(){
   const ownM=(movements.data||[]).filter(x=>x.inventory_id===own);
   const foreignM=(movements.data||[]).filter(x=>x.inventory_id===foreign);
   items.push({title:"Stock movement isolation",state:foreignM.length?"fail":"pass",detail:activeTenant.label+" movement rows returned: "+ownM.length+". "+activeTenant.foreignLabel+" movement rows returned: "+foreignM.length+"; expected zero foreign rows. An empty own movement history is not treated as a failure."});
-  const overall=items.some(x=>x.state==="fail")?"FAIL — investigate before any real-data onboarding":"PASS — limited to the three tested tables and these synthetic accounts";
+
+  // Test the real authenticated Storage API against one known synthetic PDF.
+  // Pharmacy 003 must download its own file; Pharmacy 004 must be denied.
+  try {
+   const {data:file,error:fileError}=await client.storage.from("prescriptions").download(PRESCRIPTION_TEST_PATH);
+   if(activeTenant.label==="Pharmacy 003"){
+    if(!fileError&&file instanceof Blob){
+     items.push({title:"Prescription Storage API — own pharmacy access",state:"pass",detail:"Pharmacy 003 successfully downloaded its own known synthetic PDF through the authenticated Storage API. The file was kept in memory and was not opened or saved."});
+    }else if(fileError&&["400","401","403"].includes(String(fileError.statusCode||fileError.status||""))){
+     items.push({title:"Prescription Storage API — own pharmacy access",state:"fail",detail:"Pharmacy 003 was denied access to its own known synthetic PDF. Storage status: "+(fileError.statusCode||fileError.status||"unavailable")+"."});
+    }else{
+     items.push({title:"Prescription Storage API — own pharmacy access",state:"unknown",detail:"The own-file download could not be verified: "+(fileError?.message||"No file was returned.")});
+    }
+   }else if(activeTenant.label==="Pharmacy 004"){
+    if(!fileError&&file instanceof Blob){
+     items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"fail",detail:"Pharmacy 004 unexpectedly downloaded Pharmacy 003's synthetic PDF. The file was kept in memory only; do not open or share it."});
+    }else if(fileError&&["400","401","403"].includes(String(fileError.statusCode||fileError.status||""))){
+     items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"pass",detail:"Pharmacy 004 was denied access to Pharmacy 003's known synthetic PDF. Storage status: "+(fileError.statusCode||fileError.status)+". The API did not return the file."});
+    }else{
+     items.push({title:"Prescription Storage API — cross-pharmacy denial",state:"unknown",detail:"The request failed, but the response did not clearly establish an authorization denial: "+(fileError?.message||"No file was returned.")});
+    }
+   }
+  }catch(storageTestError){
+   items.push({title:"Prescription Storage API check",state:"unknown",detail:storageTestError.message||String(storageTestError)});
+  }
+  const overall=items.some(x=>x.state==="fail")?"FAIL — investigate before any real-data onboarding":items.some(x=>x.state==="unknown")?"INCONCLUSIVE — one or more checks could not be verified":"PASS — limited to the tested tables, one synthetic file and these two test identities";
   showResults(items,overall);
  }catch(e){
   items.push({title:"Test execution",state:"unknown",detail:e.message||String(e)});
