@@ -14,7 +14,7 @@ body{font-family:Arial,sans-serif;background:#f3f6f8;margin:0;padding:16px;color
 <div class="card" id="startCard"><h2>Start a physical stocktake</h2><p class="muted">Creates a snapshot of every current inventory batch. Start only when ready to count. Any stock movement or new batch after the snapshot blocks approval.</p><button id="startButton">Start new stocktake</button><div id="startMessage" class="message"></div></div>
 <div class="card"><h2>Stocktake sessions</h2><div id="sessions"><p class="muted">Loading…</p></div></div>
 <div class="card"><h2>Selected stocktake counts</h2><p id="selectedSession" class="muted">Select an in-progress stocktake above.</p><div id="lines"><p class="muted">No stocktake selected.</p></div><div id="approvalArea" class="hidden"><p class="notice">Approval applies all counted differences to staging batch quantities and records adjustment movements. Every batch must have a count, and the snapshot must still match current stock.</p><button id="approveButton">Review and approve stocktake</button><div id="approveMessage" class="message"></div></div></div>
-<div class="card"><h2>Stocktake audit history</h2><p class="muted">Approved sessions remain available for review. Variance records are also written to the normal stock movement history.</p><div id="history"><p class="muted">Loading…</p></div></div>
+<div class="card"><h2>Stocktake audit history</h2><p class="muted">Session status and cancellation events are shown here. Count/recount history remains in the count-event audit table.</p><div id="history"><p class="muted">Loading…</p></div></div>
 </div></div>
 <script>
 const SUPABASE_URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
@@ -36,7 +36,7 @@ async function initialise(){
  if(!manager){el("roleNotice").textContent="DISPENSER ACCESS — READ ONLY. You may view stocktake sessions and counts, but cannot start, record, or approve a stocktake.";el("roleNotice").classList.remove("hidden");}
  el("app").classList.remove("hidden");el("refresh").disabled=false;el("logout").disabled=false;await refreshAll();
 }
-async function refreshAll(){await loadSessions();if(selectedSessionId&&sessions.some(s=>s.id===selectedSessionId))await loadLines(selectedSessionId);else{selectedSessionId=null;el("selectedSession").textContent="Select an in-progress stocktake above.";el("lines").textContent="No stocktake selected.";el("approvalArea").classList.add("hidden");}renderHistory();}
+async function refreshAll(){await loadSessions();if(selectedSessionId&&sessions.some(s=>s.id===selectedSessionId))await loadLines(selectedSessionId);else{selectedSessionId=null;el("selectedSession").textContent="Select an in-progress stocktake above.";el("lines").textContent="No stocktake selected.";el("approvalArea").classList.add("hidden");}await renderHistory();}
 async function loadSessions(){
  const {data,error}=await client.from("inventory_stocktake_sessions").select("id,status,started_at,started_by,approved_at,approved_by").eq("pharmacy_id",pharmacyId).order("started_at",{ascending:false}).limit(50);
  if(error){el("sessions").textContent="Could not load stocktake sessions: "+error.message;return;}
@@ -64,9 +64,42 @@ async function loadLines(sessionId){
   else if(l.count_notes){const note=document.createElement("p");note.className="muted";note.textContent="Count notes: "+l.count_notes;card.appendChild(note);}
   wrap.appendChild(card);
  });
- el("lines").replaceChildren(wrap);el("approvalArea").classList.toggle("hidden",!(open&&manager));
+ el("lines").replaceChildren(wrap);
+ const legacyIds=["34855e86-d3db-4fca-b4f2-e5f31e2ab6c9","9afa55ad-a822-4290-937d-32acb05307b3"];
+ let cancelArea=document.getElementById("legacyCancelArea");
+ if(cancelArea)cancelArea.remove();
+ if(open&&manager&&legacyIds.includes(sessionId)){
+  cancelArea=document.createElement("div");cancelArea.id="legacyCancelArea";cancelArea.className="record";
+  const heading=document.createElement("strong");heading.textContent="Legacy staging session cancellation";
+  const warning=document.createElement("p");warning.className="notice";warning.textContent="This action only cancels this identified legacy staging session. Its recorded counts are preserved. It does not approve the stocktake or change stock quantities.";
+  const reason=document.createElement("textarea");reason.id="legacyCancelReason";reason.maxLength=500;reason.rows=3;reason.placeholder="Required reason (1–500 characters)";
+  const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel this legacy session";
+  const status=document.createElement("div");status.id="legacyCancelMessage";status.className="message";
+  cancel.addEventListener("click",async()=>{
+   const textReason=reason.value.trim();
+   if(!textReason||textReason.length>500){status.textContent="Enter a reason of 1–500 characters.";return;}
+   if(!window.confirm("STAGING ONLY: cancel legacy session "+sessionId+"? Recorded counts will be preserved. No stock quantity will be changed."))return;
+   cancel.disabled=true;cancel.textContent="Cancelling…";
+   const {error}=await client.rpc("cancel_inventory_stocktake",{p_pharmacy_id:pharmacyId,p_session_id:sessionId,p_reason:textReason});
+   cancel.disabled=false;cancel.textContent="Cancel this legacy session";
+   if(error){status.textContent="Session was not cancelled: "+error.message;return;}
+   status.textContent="Legacy session cancelled. Recorded counts were preserved.";
+   status.className="message success";
+   await refreshAll();
+  });
+  cancelArea.append(heading,warning,reason,cancel,status);el("lines").appendChild(cancelArea);
+ }
+ el("approvalArea").classList.toggle("hidden",!(open&&manager));
 }
-function renderHistory(){const rows=sessions.filter(s=>s.status!=="in_progress").map(s=>[s.id,s.status,new Date(s.started_at).toLocaleString(),s.approved_at?new Date(s.approved_at).toLocaleString():"—"]);el("history").replaceChildren(table(["Session ID","Status","Started","Approved"],rows));}
+async function renderHistory(){
+ const rows=sessions.filter(s=>s.status!=="in_progress").map(s=>[s.id,s.status,new Date(s.started_at).toLocaleString(),s.approved_at?new Date(s.approved_at).toLocaleString():"—"]);
+ const section=document.createElement("div");section.appendChild(table(["Session ID","Status","Started","Approved"],rows));
+ const {data:events,error}=await client.from("inventory_stocktake_session_events").select("session_id,event_type,reason,actor_user_id,created_at").eq("pharmacy_id",pharmacyId).order("created_at",{ascending:false}).limit(100);
+ const title=document.createElement("h3");title.textContent="Cancellation audit events";section.appendChild(title);
+ if(error){const p=document.createElement("p");p.className="muted";p.textContent="Could not load cancellation audit events: "+error.message;section.appendChild(p);}
+ else{const eventRows=(events||[]).map(e=>[e.session_id,e.event_type,e.reason,e.actor_user_id,new Date(e.created_at).toLocaleString()]);section.appendChild(table(["Session ID","Event","Reason","Actor user ID","Recorded"],eventRows));}
+ el("history").replaceChildren(section);
+}
 el("startButton").addEventListener("click",async()=>{if(!["owner","pharmacist"].includes(staffRole))return;if(!window.confirm("STAGING ONLY: start a new physical stocktake snapshot for every current batch? Stock movements after the snapshot will block approval."))return;const b=el("startButton");b.disabled=true;b.textContent="Starting…";const {data,error}=await client.rpc("start_inventory_stocktake",{p_pharmacy_id:pharmacyId});b.disabled=false;b.textContent="Start new stocktake";if(error){msg("startMessage","Could not start stocktake: "+error.message);return;}selectedSessionId=data;msg("startMessage","Stocktake started. Session reference: "+data,true);await refreshAll();});
 el("approveButton").addEventListener("click",async()=>{const s=sessions.find(x=>x.id===selectedSessionId);if(!s||s.status!=="in_progress"||!["owner","pharmacist"].includes(staffRole))return;const pending=lines.filter(x=>x.counted_quantity===null).length;if(pending){msg("approveMessage","Approval blocked: "+pending+" batch(es) still need physical counts.");return;}const changes=lines.filter(x=>x.counted_quantity!==x.system_quantity).length;if(!window.confirm("STAGING ONLY: approve this completed stocktake? "+changes+" batch(es) will receive stock corrections where the count differs. All changes will be written to stock movement history."))return;const b=el("approveButton");b.disabled=true;b.textContent="Approving…";const {data,error}=await client.rpc("approve_inventory_stocktake",{p_pharmacy_id:pharmacyId,p_session_id:selectedSessionId});b.disabled=false;b.textContent="Review and approve stocktake";if(error){msg("approveMessage","Stocktake was not approved: "+error.message+" Refresh and review the session before retrying.");await refreshAll();return;}msg("approveMessage","Stocktake approved. "+data+" batch(es) were adjusted; all differences were recorded in movement history.",true);await refreshAll();});
 el("refresh").addEventListener("click",refreshAll);
