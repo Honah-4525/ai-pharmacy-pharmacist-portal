@@ -67,6 +67,12 @@
     <div class="metrics" id="metrics"></div>
   </section>
 
+  <section class="card hidden" id="reviewerHighlights">
+    <h2>Reviewer snapshot · Combined scenario</h2>
+    <p class="muted">Combined figures across authorised fictional pharmacies. All results are synthetic.</p>
+    <div class="metrics" id="reviewerHighlightsMetrics"></div>
+  </section>
+
   <section class="card hidden" id="details">
     <h2>Medicine-level simulation</h2>
     <p class="muted">Projected balance = simulated stock + assumed incoming supply − simulated demand for the displayed demand window.</p>
@@ -99,7 +105,7 @@
   const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   const el = id => document.getElementById(id);
-  const panels = ["dashboard", "overview", "details", "aggregate"];
+  const panels = ["dashboard", "overview", "reviewerHighlights", "details", "aggregate"];
   let loadSequence = 0;
 
   function message(id, value) { el(id).textContent = value || ""; }
@@ -122,7 +128,7 @@
     if (className) td.className = className;
     row.appendChild(td);
   }
-  function metric(label, value) {
+  function metric(label, value, targetId = "metrics") {
     const box = document.createElement("div");
     box.className = "metric";
     const name = document.createElement("span");
@@ -131,15 +137,16 @@
     const number = document.createElement("strong");
     number.textContent = String(value);
     box.append(name, number);
-    el("metrics").appendChild(box);
+    el(targetId).appendChild(box);
   }
   function numeric(row, key) {
     const value = Number(row[key]);
     return Number.isFinite(value) ? value : 0;
   }
   function hideData() {
-    ["overview", "details", "aggregate"].forEach(id => el(id).classList.add("hidden"));
+    ["overview", "reviewerHighlights", "details", "aggregate"].forEach(id => el(id).classList.add("hidden"));
     el("metrics").replaceChildren();
+    el("reviewerHighlightsMetrics").replaceChildren();
     el("shortageRows").replaceChildren();
     el("aggregateRows").replaceChildren();
   }
@@ -224,6 +231,25 @@
     metric("Projected shortage rows", shortageCount);
     metric("Demand window (days)", windowDays);
     el("overview").classList.remove("hidden");
+
+    if (isReviewer) {
+      const affectedPharmacies = new Set(
+        detail
+          .filter(r => r.projected_shortage === true)
+          .map(r => r.demo_pharmacy)
+      ).size;
+
+      const medicinesWithShortages = aggregate.filter(
+        r => numeric(r, "pharmacies_with_projected_shortage") > 0
+      ).length;
+
+      metric("Projected shortage rows", shortageCount, "reviewerHighlightsMetrics");
+      metric("Pharmacies affected", affectedPharmacies, "reviewerHighlightsMetrics");
+      metric("Medicines with projected shortages", medicinesWithShortages, "reviewerHighlightsMetrics");
+      metric("Demand window (days)", windowDays, "reviewerHighlightsMetrics");
+
+      el("reviewerHighlights").classList.remove("hidden");
+    }
 
     detail.forEach(r => {
       const tr = document.createElement("tr");
