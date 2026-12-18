@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>SEJU Health | Wholesaler Review</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; background: #f3f6f8; color: #172b3a; font: 15px Arial, sans-serif; }
+    main { max-width: 760px; margin: 24px auto; }
+    .card { background: #fff; padding: 20px; border-radius: 12px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    h1 { color: #087b70; font-size: 24px; margin-top: 0; }
+    h2 { font-size: 19px; }
+    label { display: block; font-weight: 600; margin: 12px 0 5px; }
+    input, textarea { width: 100%; padding: 12px; border: 1px solid #ccd5dc; border-radius: 7px; font: inherit; }
+    textarea { min-height: 90px; resize: vertical; }
+    button { width: 100%; padding: 12px; margin-top: 10px; border: 0; border-radius: 7px; background: #087b70; color: #fff; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #526574; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .warning { background: #fff4df; color: #81480a; padding: 12px; border-radius: 8px; line-height: 1.5; }
+    .muted { color: #60717e; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .message { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .hidden { display: none; }
+    .record { background: #f3f6f8; padding: 13px; border-radius: 8px; line-height: 1.6; overflow-wrap: anywhere; }
+    a { color: #087b70; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>SEJU Health</h1>
+    <p>Wholesaler application review — staging demonstration</p>
+    <p class="warning"><strong>STAGING ONLY · SYNTHETIC TEST RECORD</strong><br>This page reviews only the pre-identified synthetic application below. It does not verify the authenticity of real licences or business documents. No real supplier data or documents may be entered.</p>
+    <p class="muted"><a href="index.html">Return to staging portal</a></p>
+  </section>
+
+  <section class="card" id="loginPanel">
+    <h2>Platform reviewer sign in</h2>
+    <p class="muted">Use the separate SEJU platform reviewer account. Pharmacy and wholesaler applicant accounts cannot perform platform review.</p>
+    <label for="email">Reviewer email</label>
+    <input id="email" type="email" autocomplete="username" placeholder="Platform reviewer email">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+    <button id="loginButton">Sign in</button>
+    <div class="message" id="loginMessage" role="status"></div>
+  </section>
+
+  <section class="card hidden" id="reviewPanel">
+    <h2>Authorised synthetic application</h2>
+    <p id="signedInAs" class="muted"></p>
+    <div class="record">
+      <strong>Business:</strong> SEJU SYNTHETIC WHOLESALER 001<br>
+      <strong>Registration reference:</strong> SEJU-DEMO-REG-001<br>
+      <strong>Application ID:</strong> 2d89a146-b9e2-4cf3-a580-b10b61ef6512<br>
+      <strong>Applicant:</strong> wholesaler001@gmail.com<br>
+      <strong>Current expected status:</strong> pending
+    </div>
+    <p class="muted">The application and owner membership were previously confirmed in the database. This page does not list or expose other wholesaler applications. The database function independently checks active reviewer access, prevents self-review, and permits decisions only while the application is pending.</p>
+
+    <label for="reviewNotes">Review notes (minimum 3 characters)</label>
+    <textarea id="reviewNotes" maxlength="2000">Synthetic staging application reviewed. Business and registration references are fictional demonstration data only; no real-world licence authenticity is asserted.</textarea>
+
+    <label for="evidenceReference">Synthetic evidence reference</label>
+    <input id="evidenceReference" maxlength="500" value="STAGING-SYNTHETIC-APPLICATION-REVIEW-ONLY" readonly>
+
+    <p class="warning">Selecting Verify changes this wholesaler's status from pending to verified and records this reviewer decision. It makes the wholesaler eligible to publish listings through the existing controlled listing workflow. It does not create listings, orders, stock, deliveries or payments.</p>
+    <button id="verifyButton">Verify this synthetic wholesaler</button>
+    <button class="secondary" id="logoutButton">Sign out</button>
+    <div class="message" id="reviewMessage" role="status"></div>
+  </section>
+</main>
+<script>
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  // Public publishable key only. All reviewer authority is enforced by the database.
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const TARGET_APPLICATION_ID = "2d89a146-b9e2-4cf3-a580-b10b61ef6512";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const loginPanel = document.getElementById("loginPanel");
+  const reviewPanel = document.getElementById("reviewPanel");
+  const loginMessage = document.getElementById("loginMessage");
+  const reviewMessage = document.getElementById("reviewMessage");
+
+  function showLogin() {
+    reviewPanel.classList.add("hidden");
+    loginPanel.classList.remove("hidden");
+    document.getElementById("password").value = "";
+  }
+
+  async function showReviewer(session) {
+    const reviewerUser = session && session.user;
+    if (!reviewerUser || !reviewerUser.id) {
+      showLogin();
+      return;
+    }
+    const { data: reviewer, error: reviewerError } = await client
+      .from("seju_platform_reviewers")
+      .select("user_id, is_active")
+      .eq("user_id", reviewerUser.id)
+      .maybeSingle();
+    if (reviewerError || !reviewer || reviewer.is_active !== true) {
+      await client.auth.signOut();
+      showLogin();
+      loginMessage.textContent = "Access denied. An active SEJU platform reviewer account is required.";
+      return;
+    }
+    loginPanel.classList.add("hidden");
+    reviewPanel.classList.remove("hidden");
+    document.getElementById("signedInAs").textContent = "Signed in as active platform reviewer: " + (reviewerUser.email || reviewerUser.id);
+  }
+
+  async function login() {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    if (!email || !password) {
+      loginMessage.textContent = "Enter your platform reviewer email and password.";
+      return;
+    }
+    const button = document.getElementById("loginButton");
+    button.disabled = true;
+    loginMessage.textContent = "Signing in...";
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    button.disabled = false;
+    if (error) loginMessage.textContent = "Sign-in failed: " + error.message;
+  }
+
+  async function verifyApplication() {
+    const notes = document.getElementById("reviewNotes").value.trim();
+    const evidence = document.getElementById("evidenceReference").value.trim();
+    if (notes.length < 3 || evidence.length < 3) {
+      reviewMessage.textContent = "Review notes and the synthetic evidence reference are required.";
+      return;
+    }
+    const confirmed = window.confirm(
+      "Confirm verification of SEJU SYNTHETIC WHOLESALER 001 only? Its status will change from pending to verified and a reviewer-history record will be created. No listing, order, stock, delivery or payment will be created."
+    );
+    if (!confirmed) return;
+
+    const button = document.getElementById("verifyButton");
+    button.disabled = true;
+    button.textContent = "Recording reviewer decision...";
+    reviewMessage.textContent = "Submitting the decision to the restricted database function...";
+    const { data, error } = await client.rpc("review_seju_wholesaler_application", {
+      p_wholesaler_id: TARGET_APPLICATION_ID,
+      p_decision: "verified",
+      p_review_notes: notes,
+      p_evidence_reference: evidence
+    });
+    button.disabled = false;
+    button.textContent = "Verify this synthetic wholesaler";
+    if (error) {
+      reviewMessage.textContent = "Decision was not confirmed by the database: " + error.message + ". Do not retry until the application status and review history have been checked.";
+      return;
+    }
+    button.disabled = true;
+    reviewMessage.textContent = "Database confirmed that the reviewer decision was recorded. Review reference: " + data + ". Please perform a separate read-only database check of the wholesaler status and review history.";
+  }
+
+  document.getElementById("loginButton").addEventListener("click", login);
+  document.getElementById("verifyButton").addEventListener("click", verifyApplication);
+  document.getElementById("logoutButton").addEventListener("click", async () => {
+    await client.auth.signOut();
+    showLogin();
+  });
+  client.auth.onAuthStateChange((_event, session) => {
+    // Defer Supabase queries until after the auth callback returns.
+    if (session) setTimeout(() => showReviewer(session), 0);
+    else showLogin();
+  });
+</script>
+</body>
+</html>
