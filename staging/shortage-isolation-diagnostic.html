@@ -60,21 +60,21 @@
     "76cd3fb6-e072-400f-b4af-3155f4c63f67": "SEJU Demo Pharmacy B"
   };
   const OBJECTS = [
-    { name: "seju_demo_pharmacy_stock", expected: 8 },
-    { name: "seju_demo_demand", expected: 8 },
-    { name: "seju_demo_supplier_supply", expected: 8 },
-    { name: "seju_demo_shortage_summary_v1", expected: 8 }
+    { name: "seju_demo_pharmacy_stock", expected: 8, key: "id" },
+    { name: "seju_demo_demand", expected: 8, key: "id" },
+    { name: "seju_demo_supplier_supply", expected: 8, key: "id" },
+    { name: "seju_demo_shortage_summary_v1", expected: 8, key: "demo_pharmacy_id" }
   ];
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
   const el = id => document.getElementById(id);
 
-  async function countRows(objectName, pharmacyId) {
+  async function countRows(object, pharmacyId) {
     const { count, error } = await client
-      .from(objectName)
-      .select("id", { count: "exact", head: true })
+      .from(object.name)
+      .select(object.key, { count: "exact", head: true })
       .eq("scenario_id", SCENARIO_ID)
       .eq("demo_pharmacy_id", pharmacyId);
-    if (error) throw new Error(objectName + ": " + error.message);
+    if (error) throw new Error(object.name + ": " + error.message);
     return count;
   }
 
@@ -113,8 +113,8 @@
 
       const results = [];
       for (const object of OBJECTS) {
-        const ownCount = await countRows(object.name, ownId);
-        const otherCount = await countRows(object.name, otherId);
+        const ownCount = await countRows(object, ownId);
+        const otherCount = await countRows(object, otherId);
         const pass = ownCount === object.expected && otherCount === 0;
         results.push({ name: object.name, ownCount, otherCount, pass });
       }
