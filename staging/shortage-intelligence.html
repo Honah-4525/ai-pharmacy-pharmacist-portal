@@ -70,6 +70,7 @@
   <section class="card hidden" id="details">
     <h2>Medicine-level simulation</h2>
     <p class="muted">Projected balance = simulated stock + assumed incoming supply − simulated demand for the displayed demand window.</p>
+    <p class="muted">A projected balance below zero is classified as a projected shortage. A balance of zero means simulated stock plus assumed incoming supply exactly matches simulated demand; it is not classified as a shortage.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Fictional pharmacy</th><th>Medicine</th><th>Stock</th><th>Incoming</th><th>Demand</th><th>Projected balance</th><th>Signal</th></tr></thead>
@@ -228,7 +229,7 @@
       const tr = document.createElement("tr");
       if (r.projected_shortage === true) tr.className = "shortage";
       cell(tr, r.demo_pharmacy);
-      cell(tr, [r.generic_name, r.strength, r.dosage_form].filter(Boolean).join(" "));
+      cell(tr, [r.generic_name, (r.strength && r.strength.trim().toLowerCase() !== "not applicable" ? r.strength : ""), r.dosage_form].filter(Boolean).join(" "));
       cell(tr, r.simulated_stock, "number");
       cell(tr, r.simulated_incoming, "number");
       cell(tr, r.simulated_demand, "number");
@@ -241,7 +242,7 @@
     aggregate.forEach(r => {
       const tr = document.createElement("tr");
       if (numeric(r, "projected_balance") < 0) tr.className = "shortage";
-      cell(tr, [r.generic_name, r.strength, r.dosage_form].filter(Boolean).join(" "));
+      cell(tr, [r.generic_name, (r.strength && r.strength.trim().toLowerCase() !== "not applicable" ? r.strength : ""), r.dosage_form].filter(Boolean).join(" "));
       cell(tr, r.simulated_stock, "number");
       cell(tr, r.simulated_incoming, "number");
       cell(tr, r.simulated_demand, "number");
