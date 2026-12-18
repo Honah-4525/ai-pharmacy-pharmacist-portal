@@ -54,21 +54,22 @@ async function loadLines(sessionId){
  if(batchIds.length){const {data:bs,error:be}=await client.from("inventory_batches").select("id,batch_number,expiry_date").in("id",batchIds);if(be){el("lines").textContent="Could not load batch details: "+be.message;return;}batchMap=new Map((bs||[]).map(x=>[x.id,x]));}
  if(inventoryIds.length){const {data:is,error:ie}=await client.from("pharmacy_inventory").select("id,medicine_id").in("id",inventoryIds);if(ie){el("lines").textContent="Could not load inventory details: "+ie.message;return;}const medIds=[...new Set((is||[]).map(x=>x.medicine_id))];if(medIds.length){const {data:ms,error:me}=await client.from("medicines").select("id,generic_name,brand_name,strength,dosage_form").in("id",medIds);if(me){el("lines").textContent="Could not load medicine names: "+me.message;return;}medicineMap=new Map((ms||[]).map(x=>[x.id,[x.generic_name,x.brand_name,x.strength,x.dosage_form].filter(Boolean).join(" / ")]));}const invMap=new Map((is||[]).map(x=>[x.id,x]));lines=lines.map(l=>({...l,batch:batchMap.get(l.batch_id),medicine:medicineMap.get(invMap.get(l.inventory_id)?.medicine_id)||"Medicine"}));}
  const manager=["owner","pharmacist"].includes(staffRole),open=session.status==="in_progress";
+ const legacyIds=["34855e86-d3db-4fca-b4f2-e5f31e2ab6c9","9afa55ad-a822-4290-937d-32acb05307b3"];
+ const legacySession=legacyIds.includes(sessionId);
  const wrap=document.createElement("div");
  if(!lines.length){const p=document.createElement("p");p.className="muted";p.textContent="This session has no batch lines.";wrap.appendChild(p);}
  lines.forEach(l=>{
   const card=document.createElement("div");card.className="record";
   const title=document.createElement("strong");title.textContent=l.medicine+" · "+(l.batch?.batch_number||l.batch_id);card.appendChild(title);
   const info=document.createElement("p");info.className="muted";info.textContent="System snapshot: "+l.system_quantity+" units · Expiry: "+(l.batch?.expiry_date||"—")+" · Count: "+(l.counted_quantity===null?"Not counted":l.counted_quantity)+" · Variance: "+(l.counted_quantity===null?"Pending":(l.counted_quantity-l.system_quantity>0?"+":"")+(l.counted_quantity-l.system_quantity));card.appendChild(info);
-  if(open&&manager){const form=document.createElement("form");const grid=document.createElement("div");grid.className="grid";const q=document.createElement("input");q.type="number";q.min="0";q.step="1";q.required=true;q.placeholder="Physical count (whole units)";q.value=l.counted_quantity===null?"":String(l.counted_quantity);const note=document.createElement("input");note.maxLength=500;note.placeholder="Count notes (optional)";note.value=l.count_notes||"";grid.append(q,note);const save=document.createElement("button");save.type="submit";save.textContent="Save physical count";form.append(grid,save);form.addEventListener("submit",async e=>{e.preventDefault();const n=Number(q.value),notes=note.value.trim();if(!Number.isInteger(n)||n<0||notes.length>500){msg("approveMessage","Enter a whole-number physical count of zero or more. Notes may be up to 500 characters.");return;}save.disabled=true;save.textContent="Saving…";const {error}=await client.rpc("record_inventory_stocktake_count",{p_pharmacy_id:pharmacyId,p_session_id:sessionId,p_line_id:l.id,p_counted_quantity:n,p_count_notes:notes||null});save.disabled=false;save.textContent="Save physical count";if(error){msg("approveMessage","Count not saved: "+error.message);return;}msg("approveMessage","Physical count saved for "+(l.batch?.batch_number||"batch")+".",true);await loadLines(sessionId);});card.appendChild(form);}
+  if(open&&manager&&!legacySession){const form=document.createElement("form");const grid=document.createElement("div");grid.className="grid";const q=document.createElement("input");q.type="number";q.min="0";q.step="1";q.required=true;q.placeholder="Physical count (whole units)";q.value=l.counted_quantity===null?"":String(l.counted_quantity);const note=document.createElement("input");note.maxLength=500;note.placeholder="Count notes (optional)";note.value=l.count_notes||"";grid.append(q,note);const save=document.createElement("button");save.type="submit";save.textContent="Save physical count";form.append(grid,save);form.addEventListener("submit",async e=>{e.preventDefault();const n=Number(q.value),notes=note.value.trim();if(!Number.isInteger(n)||n<0||notes.length>500){msg("approveMessage","Enter a whole-number physical count of zero or more. Notes may be up to 500 characters.");return;}save.disabled=true;save.textContent="Saving…";const {error}=await client.rpc("record_inventory_stocktake_count",{p_pharmacy_id:pharmacyId,p_session_id:sessionId,p_line_id:l.id,p_counted_quantity:n,p_count_notes:notes||null});save.disabled=false;save.textContent="Save physical count";if(error){msg("approveMessage","Count not saved: "+error.message);return;}msg("approveMessage","Physical count saved for "+(l.batch?.batch_number||"batch")+".",true);await loadLines(sessionId);});card.appendChild(form);}
   else if(l.count_notes){const note=document.createElement("p");note.className="muted";note.textContent="Count notes: "+l.count_notes;card.appendChild(note);}
   wrap.appendChild(card);
  });
  el("lines").replaceChildren(wrap);
- const legacyIds=["34855e86-d3db-4fca-b4f2-e5f31e2ab6c9","9afa55ad-a822-4290-937d-32acb05307b3"];
  let cancelArea=document.getElementById("legacyCancelArea");
  if(cancelArea)cancelArea.remove();
- if(open&&manager&&legacyIds.includes(sessionId)){
+ if(open&&manager&&legacySession){
   cancelArea=document.createElement("div");cancelArea.id="legacyCancelArea";cancelArea.className="record";
   const heading=document.createElement("strong");heading.textContent="Legacy staging session cancellation";
   const warning=document.createElement("p");warning.className="notice";warning.textContent="This action only cancels this identified legacy staging session. Its recorded counts are preserved. It does not approve the stocktake or change stock quantities.";
@@ -89,7 +90,7 @@ async function loadLines(sessionId){
   });
   cancelArea.append(heading,warning,reason,cancel,status);el("lines").appendChild(cancelArea);
  }
- el("approvalArea").classList.toggle("hidden",!(open&&manager));
+ el("approvalArea").classList.toggle("hidden",!(open&&manager)||legacySession);
 }
 async function renderHistory(){
  const rows=sessions.filter(s=>s.status!=="in_progress").map(s=>[s.id,s.status,new Date(s.started_at).toLocaleString(),s.approved_at?new Date(s.approved_at).toLocaleString():"—"]);
