@@ -46,9 +46,9 @@
   </section>
 
   <section class="card" id="loginPanel">
-    <h2>Reviewer sign-in</h2>
-    <p class="muted">Sign in with your authorised SEJU staging reviewer account.</p>
-    <input id="email" type="email" autocomplete="username" placeholder="Reviewer email">
+    <h2>Authorised demo sign-in</h2>
+    <p class="muted">Sign in with an authorised SEJU staging reviewer or pharmacy-scoped viewer account.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="Authorised account email">
     <input id="password" type="password" autocomplete="current-password" placeholder="Password">
     <button id="loginButton">Sign in</button>
     <p class="message" id="loginMessage" role="status"></p>
@@ -56,7 +56,7 @@
 
   <section class="card hidden" id="dashboard">
     <p id="signedIn" class="muted"></p>
-    <span class="status">AUTHENTICATED REVIEWER</span>
+    <span class="status">AUTHENTICATED · ACCESS SCOPE VERIFIED BELOW</span>
     <button id="refreshButton">Refresh simulation</button>
     <button class="secondary" id="logoutButton">Sign out</button>
     <p class="message" id="dashboardMessage" role="status">Checking reviewer access…</p>
@@ -146,7 +146,7 @@
   async function loadSimulation() {
     const sequence = ++loadSequence;
     hideData();
-    message("dashboardMessage", "Verifying reviewer access…");
+    message("dashboardMessage", "Verifying authorised demo access…");
 
     const { data: auth, error: authError } = await client.auth.getUser();
     if (sequence !== loadSequence) return;
@@ -159,28 +159,59 @@
     const { data: reviewer, error: reviewerError } = await client.rpc("seju_demo_is_active_reviewer");
     if (sequence !== loadSequence) return;
     if (reviewerError) {
-      message("dashboardMessage", "Reviewer verification failed. No simulation data was loaded. " + reviewerError.message);
-      return;
-    }
-    if (reviewer !== true) {
-      message("dashboardMessage", "Access denied: this account is not an active SEJU platform reviewer. No simulation data was loaded.");
+      message("dashboardMessage", "Access verification failed. No simulation data was loaded. " + reviewerError.message);
       return;
     }
 
-    message("dashboardMessage", "Reviewer verified. Loading read-only synthetic scenario…");
-    const [detailResult, aggregateResult] = await Promise.all([
-      client.from("seju_demo_shortage_summary_v1").select("*").order("demo_pharmacy").order("generic_name"),
-      client.from("seju_demo_scenario_summary_v1").select("*").order("generic_name")
-    ]);
+    const isReviewer = reviewer === true;
+    let viewerPharmacyId = null;
+    if (!isReviewer) {
+      const { data: accessRows, error: accessError } = await client
+        .from("seju_demo_access")
+        .select("scenario_id,demo_pharmacy_id,access_role,is_active")
+        .eq("scenario_id", "06d4f76f-a565-4fba-a7c7-940d16960947")
+        .eq("user_id", auth.user.id)
+        .eq("is_active", true);
+      if (sequence !== loadSequence) return;
+      if (accessError || !Array.isArray(accessRows) || accessRows.length !== 1 ||
+          accessRows[0].access_role !== "viewer" || !accessRows[0].demo_pharmacy_id) {
+        message("dashboardMessage", "Access denied: this account has no valid pharmacy-scoped viewer grant. No simulation data was loaded.");
+        return;
+      }
+      viewerPharmacyId = accessRows[0].demo_pharmacy_id;
+    }
+
+    message("dashboardMessage", isReviewer
+      ? "Active platform reviewer verified. Loading read-only synthetic scenario…"
+      : "Pharmacy-scoped viewer verified. Loading only your assigned fictional pharmacy…");
+
+    let detailQuery = client.from("seju_demo_shortage_summary_v1").select("*");
+    if (viewerPharmacyId) detailQuery = detailQuery.eq("demo_pharmacy_id", viewerPharmacyId);
+    detailQuery = detailQuery.order("demo_pharmacy").order("generic_name");
+
+    const detailResult = await detailQuery;
     if (sequence !== loadSequence) return;
-    if (detailResult.error || aggregateResult.error) {
-      message("dashboardMessage", "The simulation data could not be loaded. " +
-        [detailResult.error && detailResult.error.message, aggregateResult.error && aggregateResult.error.message].filter(Boolean).join(" | "));
+    if (detailResult.error) {
+      message("dashboardMessage", "The pharmacy-scoped simulation data could not be loaded. " + detailResult.error.message);
       return;
+    }
+
+    let aggregate = [];
+    if (isReviewer) {
+      const aggregateResult = await client.from("seju_demo_scenario_summary_v1").select("*").order("generic_name");
+      if (sequence !== loadSequence) return;
+      if (aggregateResult.error) {
+        message("dashboardMessage", "The reviewer aggregate data could not be loaded. " + aggregateResult.error.message);
+        return;
+      }
+      aggregate = aggregateResult.data || [];
     }
 
     const detail = detailResult.data || [];
-    const aggregate = aggregateResult.data || [];
+    if (!detail.length) {
+      message("dashboardMessage", "No synthetic rows are available within this account's authorised scope.");
+      return;
+    }
     const shortageCount = detail.filter(r => r.projected_shortage === true).length;
     const pharmacyCount = new Set(detail.map(r => r.demo_pharmacy)).size;
     const medicineCount = new Set(detail.map(r => r.demo_medicine_id)).size;
@@ -218,8 +249,16 @@
       cell(tr, r.pharmacies_with_projected_shortage, "number");
       el("aggregateRows").appendChild(tr);
     });
-    el("aggregate").classList.remove("hidden");
-    message("dashboardMessage", "Read-only simulation loaded. All figures are synthetic and must not be used to make real dispensing, purchasing or supply decisions.");
+    if (isReviewer) el("aggregate").classList.remove("hidden");
+    else {
+      el("aggregateRows").replaceChildren();
+      el("aggregate").classList.add("hidden");
+      const pharmacyName = detail[0].demo_pharmacy || "assigned pharmacy";
+      message("dashboardMessage", "Read-only pharmacy-scoped simulation loaded for " + pharmacyName +
+        ". Combined scenario totals are withheld. All figures are synthetic and must not be used for real dispensing, purchasing or supply decisions.");
+      return;
+    }
+    message("dashboardMessage", "Read-only reviewer simulation loaded. All figures are synthetic and must not be used to make real dispensing, purchasing or supply decisions.");
   }
 
   async function login() {
