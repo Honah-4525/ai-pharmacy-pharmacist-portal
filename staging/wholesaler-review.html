@@ -89,16 +89,15 @@
   }
 
   async function showReviewer(session) {
-    const { data: userData, error: userError } = await client.auth.getUser();
-    if (userError || !userData.user || userData.user.id !== session.user.id) {
+    const reviewerUser = session && session.user;
+    if (!reviewerUser || !reviewerUser.id) {
       showLogin();
-      loginMessage.textContent = "Could not confirm the reviewer session. Please sign in again.";
       return;
     }
     const { data: reviewer, error: reviewerError } = await client
       .from("seju_platform_reviewers")
       .select("user_id, is_active")
-      .eq("user_id", userData.user.id)
+      .eq("user_id", reviewerUser.id)
       .maybeSingle();
     if (reviewerError || !reviewer || reviewer.is_active !== true) {
       await client.auth.signOut();
@@ -108,7 +107,7 @@
     }
     loginPanel.classList.add("hidden");
     reviewPanel.classList.remove("hidden");
-    document.getElementById("signedInAs").textContent = "Signed in as active platform reviewer: " + (userData.user.email || userData.user.id);
+    document.getElementById("signedInAs").textContent = "Signed in as active platform reviewer: " + (reviewerUser.email || reviewerUser.id);
   }
 
   async function login() {
