@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>SEJU Health | Shortage Isolation Diagnostic</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; background: #f3f6f8; color: #172b3a; font: 15px Arial, sans-serif; }
+    main { max-width: 850px; margin: 20px auto; }
+    section { background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 14px; }
+    h1 { color: #087b70; font-size: 23px; margin-top: 0; }
+    .warning { background: #fff2d9; border: 1px solid #e6bd73; color: #70410b; padding: 12px; border-radius: 7px; font-weight: bold; }
+    .muted { color: #60717e; }
+    button { border: 0; border-radius: 7px; padding: 11px 14px; background: #087b70; color: white; font-weight: bold; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e1e7eb; }
+    .pass { color: #17643e; font-weight: bold; }
+    .fail { color: #a83232; font-weight: bold; }
+    .message { white-space: pre-wrap; }
+    footer { font-size: 12px; color: #60717e; }
+  </style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>SEJU Health · Shortage Intelligence</h1>
+    <h2>Pharmacy isolation diagnostic</h2>
+    <div class="warning">STAGING ONLY · SYNTHETIC DATA · READ-ONLY COUNT TEST</div>
+    <p>This page checks the signed-in viewer's own pharmacy scope against the other fictional pharmacy. It requests row counts only; it does not retrieve medicine details or change data.</p>
+    <p class="muted">Use the same browser and signed-in session as the Shortage Intelligence dashboard. No password is requested or stored here.</p>
+    <button id="run" type="button">Run isolation test</button>
+    <p id="status" class="message" role="status">Waiting to run. Sign in to the staging dashboard first if no active session is available.</p>
+  </section>
+  <section id="results" hidden>
+    <h2>Count results</h2>
+    <p id="identity" class="muted"></p>
+    <table>
+      <thead><tr><th>Database object</th><th>Own pharmacy</th><th>Other pharmacy</th><th>Result</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="overall" class="message"></p>
+  </section>
+  <footer>SEJU Health staging only · No inserts, updates, deletes, permission changes, notifications or operational actions.</footer>
+</main>
+<script>
+(() => {
+  "use strict";
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  // Public publishable key only; never use a service-role secret in browser code.
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const SCENARIO_ID = "06d4f76f-a565-4fba-a7c7-940d16960947";
+  const PHARMACIES = {
+    "a6849b9c-e00a-423d-98d8-1172ef79bcba": "SEJU Demo Pharmacy A",
+    "76cd3fb6-e072-400f-b4af-3155f4c63f67": "SEJU Demo Pharmacy B"
+  };
+  const OBJECTS = [
+    { name: "seju_demo_pharmacy_stock", expected: 8 },
+    { name: "seju_demo_demand", expected: 8 },
+    { name: "seju_demo_supplier_supply", expected: 8 },
+    { name: "seju_demo_shortage_summary_v1", expected: 8 }
+  ];
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  const el = id => document.getElementById(id);
+
+  async function countRows(objectName, pharmacyId) {
+    const { count, error } = await client
+      .from(objectName)
+      .select("id", { count: "exact", head: true })
+      .eq("scenario_id", SCENARIO_ID)
+      .eq("demo_pharmacy_id", pharmacyId);
+    if (error) throw new Error(objectName + ": " + error.message);
+    return count;
+  }
+
+  async function run() {
+    const button = el("run");
+    button.disabled = true;
+    el("status").textContent = "Checking authenticated session and access assignment…";
+    el("results").hidden = true;
+    el("rows").replaceChildren();
+    try {
+      const { data: auth, error: authError } = await client.auth.getUser();
+      if (authError || !auth.user) throw new Error("No valid signed-in session. Sign in to the staging dashboard, then return here.");
+
+      const { data: reviewer, error: reviewerError } = await client.rpc("seju_demo_is_active_reviewer");
+      if (reviewerError) throw new Error("Reviewer status could not be verified: " + reviewerError.message);
+      if (reviewer === true) throw new Error("This diagnostic is for pharmacy-scoped viewer accounts, not reviewer accounts.");
+
+      const { data: grants, error: grantError } = await client
+        .from("seju_demo_access")
+        .select("scenario_id,demo_pharmacy_id,access_role,is_active")
+        .eq("scenario_id", SCENARIO_ID)
+        .eq("user_id", auth.user.id)
+        .eq("is_active", true);
+      if (grantError) throw new Error("Your access assignment could not be verified: " + grantError.message);
+      if (!Array.isArray(grants) || grants.length !== 1 ||
+          grants[0].access_role !== "viewer" ||
+          !Object.prototype.hasOwnProperty.call(PHARMACIES, grants[0].demo_pharmacy_id)) {
+        throw new Error("Exactly one valid Pharmacy A or Pharmacy B viewer grant is required. No counts were requested.");
+      }
+
+      const ownId = grants[0].demo_pharmacy_id;
+      const otherId = Object.keys(PHARMACIES).find(id => id !== ownId);
+      el("identity").textContent = "Authenticated viewer: " + auth.user.email +
+        " · Assigned pharmacy: " + PHARMACIES[ownId] +
+        " · Other pharmacy: " + PHARMACIES[otherId];
+
+      const results = [];
+      for (const object of OBJECTS) {
+        const ownCount = await countRows(object.name, ownId);
+        const otherCount = await countRows(object.name, otherId);
+        const pass = ownCount === object.expected && otherCount === 0;
+        results.push({ name: object.name, ownCount, otherCount, pass });
+      }
+
+      for (const result of results) {
+        const tr = document.createElement("tr");
+        for (const value of [result.name, result.ownCount, result.otherCount]) {
+          const td = document.createElement("td");
+          td.textContent = String(value);
+          tr.appendChild(td);
+        }
+        const status = document.createElement("td");
+        status.textContent = result.pass ? "PASS" : "FAIL";
+        status.className = result.pass ? "pass" : "fail";
+        tr.appendChild(status);
+        el("rows").appendChild(tr);
+      }
+      const allPass = results.every(r => r.pass);
+      el("overall").textContent = allPass
+        ? "PASS — own-scope counts match the expected eight rows and all other-pharmacy counts are zero."
+        : "FAIL / INVESTIGATE — at least one count did not match the expected result. Do not treat the isolation test as passed.";
+      el("overall").className = "message " + (allPass ? "pass" : "fail");
+      el("results").hidden = false;
+      el("status").textContent = "Count-only requests completed. No data was modified.";
+    } catch (error) {
+      el("status").textContent = "TEST NOT COMPLETED: " + error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+  el("run").addEventListener("click", run);
+})();
+</script>
+</body>
+</html>
