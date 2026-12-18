@@ -164,7 +164,8 @@
     showLogin();
   });
   client.auth.onAuthStateChange((_event, session) => {
-    if (session) showReviewer(session);
+    // Defer Supabase queries until after the auth callback returns.
+    if (session) setTimeout(() => showReviewer(session), 0);
     else showLogin();
   });
 </script>
