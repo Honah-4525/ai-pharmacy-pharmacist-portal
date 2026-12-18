@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>SEJU Health | Temporary Shortage Intelligence Preview</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; background: #f3f6f8; color: #172b3a; font: 15px Arial, sans-serif; }
+    main { max-width: 1080px; margin: 20px auto; }
+    .card { background: #fff; border-radius: 12px; padding: 18px; margin: 0 0 16px; box-shadow: 0 2px 10px #172b3a0d; }
+    h1 { color: #087b70; margin: 0 0 8px; font-size: 25px; }
+    h2 { font-size: 19px; margin: 0 0 12px; }
+    .warning { background: #fff2d9; border: 1px solid #e6bd73; color: #70410b; padding: 12px; border-radius: 8px; font-weight: bold; }
+    .muted { color: #60717e; }
+    .status { display: inline-block; padding: 5px 9px; border-radius: 20px; background: #e7f4ef; color: #17643e; font-size: 12px; font-weight: bold; }
+    button { border: 0; border-radius: 7px; padding: 11px 14px; background: #087b70; color: white; font-weight: bold; cursor: pointer; margin: 5px 6px 5px 0; }
+    button.secondary { background: #526574; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #loginPanel input { width: 100%; padding: 12px; border: 1px solid #ccd5dc; border-radius: 7px; margin: 7px 0; font-size: 15px; }
+    .hidden { display: none !important; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 10px; }
+    .metric { background: #f3f6f8; border-radius: 9px; padding: 13px; }
+    .metric strong { display: block; font-size: 25px; margin-top: 6px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 650px; }
+    th, td { text-align: left; padding: 10px 9px; border-bottom: 1px solid #e1e7eb; }
+    th { color: #526574; font-size: 12px; text-transform: uppercase; }
+    td.number { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.shortage td:last-child { color: #a83232; font-weight: bold; }
+    .message { margin-top: 10px; white-space: pre-wrap; }
+    footer { color: #60717e; font-size: 12px; padding: 8px 2px; }
+    @media (max-width: 560px) { body { padding: 10px; } main { margin: 8px auto; } .card { padding: 14px; } }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card warning" aria-label="Temporary preview notice">TEMPORARY REVIEW PREVIEW · STAGING TEST ACCOUNTS ONLY · SIMULATED DATA · NOT FOR OPERATIONAL USE</section>
+  <section class="card">
+    <h1>SEJU Health</h1>
+    <h2>Shortage Intelligence · Controlled demonstration</h2>
+    <div class="warning">SIMULATED — NOT REAL MEDICINE AVAILABILITY</div>
+    <p class="muted">Synthetic Kampala scenario. Stock, demand and incoming supply figures are illustrative assumptions, not confirmed pharmacy stock or deliveries.</p>
+  </section>
+
+  <section class="card" id="loginPanel">
+    <h2>Authorised demo sign-in</h2>
+    <p class="muted">Sign in with an authorised SEJU staging reviewer or pharmacy-scoped viewer account.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="Authorised account email">
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+    <button id="loginButton">Sign in</button>
+    <p class="message" id="loginMessage" role="status"></p>
+  </section>
+
+  <section class="card hidden" id="dashboard">
+    <p id="signedIn" class="muted"></p>
+    <span class="status">AUTHENTICATED · ACCESS SCOPE VERIFIED BELOW</span>
+    <button id="refreshButton">Refresh simulation</button>
+    <button class="secondary" id="logoutButton">Sign out</button>
+    <p class="message" id="dashboardMessage" role="status">Checking reviewer access…</p>
+  </section>
+
+  <section class="card hidden" id="overview">
+    <h2>Scenario overview</h2>
+    <div class="metrics" id="metrics"></div>
+  </section>
+
+  <section class="card hidden" id="reviewerHighlights">
+    <h2>Reviewer snapshot · Combined scenario</h2>
+    <p class="muted">Combined figures across authorised fictional pharmacies. All results are synthetic.</p>
+    <div class="metrics" id="reviewerHighlightsMetrics"></div>
+  </section>
+
+  <section class="card hidden" id="details">
+    <h2>Medicine-level simulation</h2>
+    <p class="muted">Projected balance = simulated stock + assumed incoming supply − simulated demand for the displayed demand window.</p>
+    <p class="muted">A projected balance below zero is classified as a projected shortage. A balance of zero means simulated stock plus assumed incoming supply exactly matches simulated demand; it is not classified as a shortage.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Fictional pharmacy</th><th>Medicine</th><th>Stock</th><th>Incoming</th><th>Demand</th><th>Projected balance</th><th>Signal</th></tr></thead>
+        <tbody id="shortageRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card hidden" id="aggregate">
+    <h2>Combined scenario by medicine</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Medicine</th><th>Stock</th><th>Incoming</th><th>Demand</th><th>Projected balance</th><th>Pharmacies with shortage</th></tr></thead>
+        <tbody id="aggregateRows"></tbody>
+      </table>
+    </div>
+  </section>
+  <footer>SEJU Health staging only · Read-only demonstration · No ordering, stock changes, notifications or delivery actions.</footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  // Public publishable key only. No service-role secret is used in this page.
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const el = id => document.getElementById(id);
+  const panels = ["dashboard", "overview", "reviewerHighlights", "details", "aggregate"];
+  let loadSequence = 0;
+
+  function message(id, value) { el(id).textContent = value || ""; }
+  function showLogin() {
+    el("loginPanel").classList.remove("hidden");
+    panels.forEach(id => el(id).classList.add("hidden"));
+    el("metrics").replaceChildren();
+    el("reviewerHighlightsMetrics").replaceChildren();
+    el("shortageRows").replaceChildren();
+    el("aggregateRows").replaceChildren();
+  }
+  function showAuthenticated(session) {
+    el("loginPanel").classList.add("hidden");
+    el("dashboard").classList.remove("hidden");
+    el("signedIn").textContent = "Signed in as: " + (session.user.email || "authorised user");
+    loadSimulation();
+  }
+  function cell(row, value, className) {
+    const td = document.createElement("td");
+    td.textContent = value === null || value === undefined ? "—" : String(value);
+    if (className) td.className = className;
+    row.appendChild(td);
+  }
+  function metric(label, value, targetId = "metrics") {
+    const box = document.createElement("div");
+    box.className = "metric";
+    const name = document.createElement("span");
+    name.className = "muted";
+    name.textContent = label;
+    const number = document.createElement("strong");
+    number.textContent = String(value);
+    box.append(name, number);
+    el(targetId).appendChild(box);
+  }
+  function numeric(row, key) {
+    const value = Number(row[key]);
+    return Number.isFinite(value) ? value : 0;
+  }
+  function hideData() {
+    ["overview", "reviewerHighlights", "details", "aggregate"].forEach(id => el(id).classList.add("hidden"));
+    el("metrics").replaceChildren();
+    el("reviewerHighlightsMetrics").replaceChildren();
+    el("shortageRows").replaceChildren();
+    el("aggregateRows").replaceChildren();
+  }
+
+  async function loadSimulation() {
+    const sequence = ++loadSequence;
+    hideData();
+    message("dashboardMessage", "Verifying authorised demo access…");
+
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (sequence !== loadSequence) return;
+    if (authError || !auth.user) {
+      message("dashboardMessage", "Your sign-in session could not be verified. Please sign in again.");
+      await client.auth.signOut();
+      return;
+    }
+
+    const { data: reviewer, error: reviewerError } = await client.rpc("seju_demo_is_active_reviewer");
+    if (sequence !== loadSequence) return;
+    if (reviewerError) {
+      message("dashboardMessage", "Access verification failed. No simulation data was loaded. " + reviewerError.message);
+      return;
+    }
+
+    const isReviewer = reviewer === true;
+    let viewerPharmacyId = null;
+    if (!isReviewer) {
+      const { data: accessRows, error: accessError } = await client
+        .from("seju_demo_access")
+        .select("scenario_id,demo_pharmacy_id,access_role,is_active")
+        .eq("scenario_id", "06d4f76f-a565-4fba-a7c7-940d16960947")
+        .eq("user_id", auth.user.id)
+        .eq("is_active", true);
+      if (sequence !== loadSequence) return;
+      if (accessError || !Array.isArray(accessRows) || accessRows.length !== 1 ||
+          accessRows[0].access_role !== "viewer" || !accessRows[0].demo_pharmacy_id) {
+        message("dashboardMessage", "Access denied: this account has no valid pharmacy-scoped viewer grant. No simulation data was loaded.");
+        return;
+      }
+      viewerPharmacyId = accessRows[0].demo_pharmacy_id;
+    }
+
+    message("dashboardMessage", isReviewer
+      ? "Active platform reviewer verified. Loading read-only synthetic scenario…"
+      : "Pharmacy-scoped viewer verified. Loading only your assigned fictional pharmacy…");
+
+    let detailQuery = client.from("seju_demo_shortage_summary_v1").select("*");
+    if (viewerPharmacyId) detailQuery = detailQuery.eq("demo_pharmacy_id", viewerPharmacyId);
+    detailQuery = detailQuery.order("demo_pharmacy").order("generic_name");
+
+    const detailResult = await detailQuery;
+    if (sequence !== loadSequence) return;
+    if (detailResult.error) {
+      message("dashboardMessage", "The pharmacy-scoped simulation data could not be loaded. " + detailResult.error.message);
+      return;
+    }
+
+    let aggregate = [];
+    if (isReviewer) {
+      const aggregateResult = await client.from("seju_demo_scenario_summary_v1").select("*").order("generic_name");
+      if (sequence !== loadSequence) return;
+      if (aggregateResult.error) {
+        message("dashboardMessage", "The reviewer aggregate data could not be loaded. " + aggregateResult.error.message);
+        return;
+      }
+      aggregate = aggregateResult.data || [];
+    }
+
+    const detail = detailResult.data || [];
+    if (!detail.length) {
+      message("dashboardMessage", "No synthetic rows are available within this account's authorised scope.");
+      return;
+    }
+    const shortageCount = detail.filter(r => r.projected_shortage === true).length;
+    const pharmacyCount = new Set(detail.map(r => r.demo_pharmacy)).size;
+    const medicineCount = new Set(detail.map(r => r.demo_medicine_id)).size;
+    const windowDays = detail.length ? detail[0].demand_period_days : "—";
+
+    metric("Fictional pharmacies", pharmacyCount);
+    metric("Synthetic medicines", medicineCount);
+    metric("Medicine/pharmacy rows", detail.length);
+    metric("Projected shortage rows", shortageCount);
+    metric("Demand window (days)", windowDays);
+    el("overview").classList.remove("hidden");
+
+    if (isReviewer) {
+      const affectedPharmacies = new Set(
+        detail
+          .filter(r => r.projected_shortage === true)
+          .map(r => r.demo_pharmacy)
+      ).size;
+
+      const medicinesWithShortages = aggregate.filter(
+        r => numeric(r, "pharmacies_with_projected_shortage") > 0
+      ).length;
+
+      metric("Projected shortage rows", shortageCount, "reviewerHighlightsMetrics");
+      metric("Pharmacies affected", affectedPharmacies, "reviewerHighlightsMetrics");
+      metric("Medicines with projected shortages", medicinesWithShortages, "reviewerHighlightsMetrics");
+      metric("Demand window (days)", windowDays, "reviewerHighlightsMetrics");
+
+      el("reviewerHighlights").classList.remove("hidden");
+    }
+
+    detail.forEach(r => {
+      const tr = document.createElement("tr");
+      if (r.projected_shortage === true) tr.className = "shortage";
+      cell(tr, r.demo_pharmacy);
+      cell(tr, [r.generic_name, (r.strength && r.strength.trim().toLowerCase() !== "not applicable" ? r.strength : ""), r.dosage_form].filter(Boolean).join(" "));
+      cell(tr, r.simulated_stock, "number");
+      cell(tr, r.simulated_incoming, "number");
+      cell(tr, r.simulated_demand, "number");
+      cell(tr, r.projected_balance, "number");
+      cell(tr, r.projected_shortage === true ? "Projected shortage" : "No projected shortage");
+      el("shortageRows").appendChild(tr);
+    });
+    el("details").classList.remove("hidden");
+
+    aggregate.forEach(r => {
+      const tr = document.createElement("tr");
+      if (numeric(r, "projected_balance") < 0) tr.className = "shortage";
+      cell(tr, [r.generic_name, (r.strength && r.strength.trim().toLowerCase() !== "not applicable" ? r.strength : ""), r.dosage_form].filter(Boolean).join(" "));
+      cell(tr, r.simulated_stock, "number");
+      cell(tr, r.simulated_incoming, "number");
+      cell(tr, r.simulated_demand, "number");
+      cell(tr, r.projected_balance, "number");
+      cell(tr, r.pharmacies_with_projected_shortage, "number");
+      el("aggregateRows").appendChild(tr);
+    });
+    if (isReviewer) el("aggregate").classList.remove("hidden");
+    else {
+      el("aggregateRows").replaceChildren();
+      el("aggregate").classList.add("hidden");
+      const pharmacyName = detail[0].demo_pharmacy || "assigned pharmacy";
+      message("dashboardMessage", "Read-only pharmacy-scoped simulation loaded for " + pharmacyName +
+        ". Combined scenario totals are withheld. All figures are synthetic and must not be used for real dispensing, purchasing or supply decisions.");
+      return;
+    }
+    message("dashboardMessage", "Read-only reviewer simulation loaded. All figures are synthetic and must not be used to make real dispensing, purchasing or supply decisions.");
+  }
+
+  async function login() {
+    const email = el("email").value.trim();
+    const password = el("password").value;
+    if (!email || !password) { message("loginMessage", "Enter your reviewer email and password."); return; }
+    const button = el("loginButton");
+    button.disabled = true;
+    message("loginMessage", "Signing in…");
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    button.disabled = false;
+    if (error) message("loginMessage", "Sign-in failed: " + error.message);
+    else message("loginMessage", "Signed in. Checking reviewer access…");
+  }
+
+  el("loginButton").addEventListener("click", login);
+  el("refreshButton").addEventListener("click", loadSimulation);
+  el("logoutButton").addEventListener("click", async () => { await client.auth.signOut(); showLogin(); });
+  client.auth.onAuthStateChange((event, session) => {
+    if (session) showAuthenticated(session);
+    else showLogin();
+  });
+  client.auth.getSession().then(({ data }) => {
+    if (data && data.session) showAuthenticated(data.session);
+    else showLogin();
+  });
+})();
+</script>
+</body>
+</html>
