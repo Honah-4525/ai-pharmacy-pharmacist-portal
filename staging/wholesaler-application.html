@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEJU Health | Wholesaler Application</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; background: #f3f6f8; color: #172b3a; font-family: Arial, sans-serif; }
+    main { max-width: 760px; margin: 24px auto; }
+    .card { background: #fff; padding: 22px; border-radius: 12px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    h1 { color: #087b70; font-size: 25px; margin-top: 0; }
+    h2 { font-size: 19px; }
+    label { display: block; font-weight: 600; margin: 13px 0 5px; }
+    input { width: 100%; padding: 12px; border: 1px solid #ccd5dc; border-radius: 7px; font-size: 16px; }
+    button { width: 100%; padding: 13px; margin-top: 12px; border: 0; border-radius: 7px; background: #087b70; color: white; font-size: 15px; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #526574; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .status { display: inline-block; background: #fff4df; color: #8a4b08; border-radius: 14px; padding: 6px 10px; font-size: 12px; }
+    .muted { color: #60717e; font-size: 14px; line-height: 1.5; }
+    .message { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+    .hidden { display: none; }
+    a { color: #087b70; }
+    .success { color: #17643e; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>SEJU Health</h1>
+    <p>Wholesaler onboarding — staging demonstration</p>
+    <p class="status">STAGING ONLY · SYNTHETIC TEST DATA ONLY</p>
+    <p class="muted">Do not enter real registration documents, licence details, private contact information or real supplier data. This page submits a pending application only. It does not verify a wholesaler, publish products, accept orders, arrange delivery or process payments.</p>
+    <p><a href="index.html">Return to the staging portal</a></p>
+  </section>
+
+  <section class="card" id="loginPanel">
+    <h2>Wholesaler applicant sign in</h2>
+    <p class="muted">Use the separate synthetic wholesaler test account. Do not share your password.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" placeholder="Test applicant email">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+    <button id="loginButton" type="button">Sign in</button>
+    <div class="message" id="loginMessage" role="status"></div>
+  </section>
+
+  <section class="card hidden" id="applicationPanel">
+    <h2>Submit synthetic wholesaler application</h2>
+    <p id="signedInAs" class="muted"></p>
+    <p class="muted">All fields must contain fictional demonstration details. Business name and registration number are required. Submission creates a pending wholesaler record and an owner membership for the signed-in account.</p>
+    <form id="applicationForm">
+      <label for="businessName">Synthetic business name *</label>
+      <input id="businessName" maxlength="200" required placeholder="SEJU SYNTHETIC WHOLESALER 001">
+      <label for="registrationNumber">Synthetic registration reference *</label>
+      <input id="registrationNumber" maxlength="120" required placeholder="SEJU-DEMO-REG-001">
+      <label for="licenceNumber">Synthetic licence reference</label>
+      <input id="licenceNumber" maxlength="120" placeholder="SEJU-DEMO-LIC-001">
+      <label for="contactPerson">Synthetic contact person</label>
+      <input id="contactPerson" maxlength="160" placeholder="Demo Contact 001">
+      <label for="contactEmail">Synthetic contact email</label>
+      <input id="contactEmail" type="email" maxlength="254" placeholder="demo-wholesaler@example.test">
+      <label for="phone">Synthetic phone</label>
+      <input id="phone" maxlength="40" placeholder="+256 700 000 001 (fictional)">
+      <label for="address">Synthetic address</label>
+      <input id="address" maxlength="500" placeholder="Demo address only">
+      <label for="district">District</label>
+      <input id="district" maxlength="100" placeholder="Kampala (demo)">
+      <button id="submitButton" type="submit">Submit pending staging application</button>
+    </form>
+    <div class="message" id="applicationMessage" role="status"></div>
+    <button class="secondary" id="logoutButton" type="button">Sign out</button>
+  </section>
+</main>
+<script>
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  // Public publishable key. The RPC enforces authenticated applicant identity.
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  const loginPanel = document.getElementById("loginPanel");
+  const applicationPanel = document.getElementById("applicationPanel");
+  const loginMessage = document.getElementById("loginMessage");
+  const applicationMessage = document.getElementById("applicationMessage");
+  const form = document.getElementById("applicationForm");
+  let currentUserId = null;
+  let submissionInProgress = false;
+
+  function showMessage(target, value) { target.textContent = value || ""; }
+
+  function showLogin() {
+    currentUserId = null;
+    applicationPanel.classList.add("hidden");
+    loginPanel.classList.remove("hidden");
+    showMessage(applicationMessage, "");
+  }
+
+  function showApplication(session) {
+    currentUserId = session.user.id;
+    loginPanel.classList.add("hidden");
+    applicationPanel.classList.remove("hidden");
+    document.getElementById("signedInAs").textContent =
+      "Signed in as: " + session.user.email + " · Applicant UID: " + session.user.id;
+    showMessage(loginMessage, "");
+  }
+
+  async function login() {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    if (!email || !password) {
+      showMessage(loginMessage, "Enter your test applicant email and password.");
+      return;
+    }
+    const button = document.getElementById("loginButton");
+    button.disabled = true;
+    showMessage(loginMessage, "Signing in...");
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    button.disabled = false;
+    if (error) showMessage(loginMessage, "Sign-in failed: " + error.message);
+  }
+
+  async function submitApplication(event) {
+    event.preventDefault();
+    if (!currentUserId || submissionInProgress) {
+      showMessage(applicationMessage, "Sign in before submitting an application.");
+      return;
+    }
+    if (!window.confirm("STAGING TEST ONLY: Submit a fictional wholesaler application? It will create a pending wholesaler record and owner membership for this signed-in account. It will not verify the wholesaler.")) return;
+
+    const button = document.getElementById("submitButton");
+    submissionInProgress = true;
+    button.disabled = true;
+    showMessage(applicationMessage, "Submitting pending application...");
+
+    const { data, error } = await client.rpc("submit_seju_wholesaler_application", {
+      p_business_name: document.getElementById("businessName").value.trim(),
+      p_registration_number: document.getElementById("registrationNumber").value.trim(),
+      p_licence_number: document.getElementById("licenceNumber").value.trim() || null,
+      p_contact_person: document.getElementById("contactPerson").value.trim() || null,
+      p_email: document.getElementById("contactEmail").value.trim() || null,
+      p_phone: document.getElementById("phone").value.trim() || null,
+      p_address: document.getElementById("address").value.trim() || null,
+      p_district: document.getElementById("district").value.trim() || null
+    });
+
+    submissionInProgress = false;
+    button.disabled = false;
+    if (error) {
+      showMessage(applicationMessage, "Application was not submitted: " + error.message);
+      return;
+    }
+
+    form.reset();
+    const result = "Application submitted. Reference: " + data +
+      ". Status: pending. The signed-in user is the applicant owner. An authorised SEJU reviewer must review it before the wholesaler can publish listings.";
+    showMessage(applicationMessage, result);
+    applicationMessage.classList.add("success");
+    button.disabled = true;
+    button.textContent = "Application submitted";
+  }
+
+  document.getElementById("loginButton").addEventListener("click", login);
+  form.addEventListener("submit", submitApplication);
+  document.getElementById("logoutButton").addEventListener("click", async () => {
+    await client.auth.signOut();
+    showLogin();
+  });
+
+  client.auth.onAuthStateChange((_event, session) => {
+    if (session) showApplication(session);
+    else showLogin();
+  });
+
+  client.auth.getSession().then(({ data, error }) => {
+    if (!error && data.session) showApplication(data.session);
+  });
+</script>
+</body>
+</html>
