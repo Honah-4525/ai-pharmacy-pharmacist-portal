@@ -47,7 +47,7 @@
 
   <section class="card hidden" id="adminPanel">
     <p id="signedIn" class="muted"></p>
-    <span class="status">ACTIVE PLATFORM REVIEWER VERIFIED</span>
+    <span class="status hidden" id="reviewerBadge">ACTIVE PLATFORM REVIEWER VERIFIED</span>
     <button class="secondary" id="refreshButton">Refresh access status</button>
     <button class="secondary" id="logoutButton">Sign out</button>
     <p id="adminMessage" class="message" role="status">Checking reviewer authorisation…</p>
@@ -100,6 +100,7 @@
     el("adminPanel").classList.remove("hidden");
     el("assignments").classList.add("hidden");
     el("loginPanel").classList.add("hidden");
+    el("reviewerBadge").classList.add("hidden");
     setMessage("adminMessage", "Verifying signed-in user and active reviewer status…");
 
     const { data: auth, error: authError } = await client.auth.getUser();
@@ -113,6 +114,7 @@
     const { data: reviewer, error: reviewerError } = await client.rpc("seju_demo_is_active_reviewer");
     if (current !== sequence) return false;
     if (reviewerError || reviewer !== true) {
+      el("reviewerBadge").classList.add("hidden");
       setMessage("adminMessage", "Access denied. An active SEJU platform reviewer is required. No access changes were made." +
         (reviewerError ? " " + reviewerError.message : ""));
       return false;
@@ -140,6 +142,7 @@
       el("grant" + key).disabled = active.length > 0;
     }
     el("assignments").classList.remove("hidden");
+    el("reviewerBadge").classList.remove("hidden");
     setMessage("adminMessage", "Reviewer verified. Only the two fixed pharmacy-specific viewer assignments are available.");
     return true;
   }
@@ -149,7 +152,7 @@
     button.disabled = true;
     setMessage("status" + key, "Rechecking reviewer identity and existing assignment…");
     const ok = await verifyReviewer();
-    if (!ok) return;
+    if (!ok) { button.disabled = false; return; }
     const t = targets[key];
     const { data: auth, error: authError } = await client.auth.getUser();
     if (authError || !auth.user) {
@@ -194,11 +197,12 @@
       .select("id,event_type,target_user_id,event_details")
       .eq("scenario_id", SCENARIO_ID).eq("target_user_id", t.userId)
       .eq("event_type", "access_granted").order("created_at", { ascending: false }).limit(1);
-    setMessage("status" + key, "GRANT VERIFIED · " + t.email + " → " + t.pharmacyName +
+    const grantConfirmation = "GRANT VERIFIED · " + t.email + " → " + t.pharmacyName +
       "\nRole: viewer · Active: true · Access ID: " + accessId +
       (auditError ? "\nAudit event read needs separate verification: " + auditError.message :
-       ((audit || []).length ? "\nAudit event visible: " + audit[0].id : "\nAudit event not visible yet; verify audit record before closing checkpoint.")));
+       ((audit || []).length ? "\nAudit event visible: " + audit[0].id : "\nAudit event not visible yet; verify audit record before closing checkpoint."));
     await verifyReviewer();
+    setMessage("status" + key, grantConfirmation);
   }
 
   async function login() {
@@ -229,4 +233,4 @@
 })();
 </script>
 </body>
-</html>
+</html>\n
