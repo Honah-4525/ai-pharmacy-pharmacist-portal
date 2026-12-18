@@ -110,6 +110,7 @@
 
   function message(id, value) { el(id).textContent = value || ""; }
   function showLogin() {
+    loadSequence += 1;
     el("loginPanel").classList.remove("hidden");
     panels.forEach(id => el(id).classList.add("hidden"));
     el("metrics").replaceChildren();
