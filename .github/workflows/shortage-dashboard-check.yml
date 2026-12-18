@@ -1,0 +1,80 @@
+name: Shortage Intelligence dashboard checks
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "staging/shortage-intelligence.html"
+      - ".github/workflows/shortage-dashboard-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  reviewer-dashboard-static-checks:
+    name: Reviewer dashboard static checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v4
+
+      - name: Validate dashboard HTML and reviewer safeguards
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import re
+          import sys
+
+          path = Path("staging/shortage-intelligence.html")
+          if not path.is_file():
+              raise SystemExit("FAIL: dashboard file is missing")
+
+          source = path.read_text(encoding="utf-8")
+
+          class DashboardParser(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.ids = []
+              def handle_starttag(self, tag, attrs):
+                  for key, value in attrs:
+                      if key == "id" and value:
+                          self.ids.append(value)
+
+          parser = DashboardParser()
+          parser.feed(source)
+          parser.close()
+
+          checks = {
+              "HTML document declaration": source.lstrip().lower().startswith("<!doctype html>"),
+              "Reviewer snapshot panel exists": 'id="reviewerHighlights"' in source,
+              "Reviewer snapshot metrics container exists": 'id="reviewerHighlightsMetrics"' in source,
+              "Reviewer-only rendering guard exists": bool(re.search(r"if\s*\(\s*isReviewer\s*\)\s*\{", source)),
+              "All four reviewer metrics exist": all(label in source for label in (
+                  "Projected shortage rows",
+                  "Pharmacies affected",
+                  "Medicines with projected shortages",
+                  "Demand window (days)",
+              )),
+              "Logout clears reviewer metrics": bool(re.search(
+                  r"function\s+showLogin\s*\(\)[\s\S]*?reviewerHighlightsMetrics[\s\S]*?replaceChildren\s*\(\s*\)",
+                  source)),
+              "Refresh clears reviewer metrics": bool(re.search(
+                  r"function\s+hideData\s*\(\)[\s\S]*?reviewerHighlightsMetrics[\s\S]*?replaceChildren\s*\(\s*\)",
+                  source)),
+              "No direct Supabase write calls": not bool(re.search(
+                  r"\.(?:insert|update|delete)\s*\(", source)),
+              "No duplicate HTML IDs": len(parser.ids) == len(set(parser.ids)),
+          }
+
+          failed = False
+          for label, passed in checks.items():
+              print(f'{"PASS" if passed else "FAIL"}: {label}')
+              failed |= not passed
+
+          if failed:
+              sys.exit(1)
+          print(f"All {len(checks)} dashboard checks passed.")
+          PY
