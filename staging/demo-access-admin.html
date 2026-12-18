@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>SEJU Health | Demo Access Administration</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; background: #f3f6f8; color: #172b3a; font: 15px Arial, sans-serif; }
+    main { max-width: 850px; margin: 20px auto; }
+    .card { background: #fff; border-radius: 12px; padding: 18px; margin-bottom: 16px; box-shadow: 0 2px 10px #172b3a0d; }
+    h1 { color: #087b70; margin: 0 0 8px; font-size: 24px; }
+    h2 { font-size: 18px; margin: 0 0 12px; }
+    .warning { background: #fff2d9; border: 1px solid #e6bd73; color: #70410b; padding: 12px; border-radius: 8px; font-weight: bold; }
+    .muted { color: #60717e; }
+    .hidden { display: none !important; }
+    input { width: 100%; padding: 12px; border: 1px solid #ccd5dc; border-radius: 7px; margin: 7px 0; font-size: 15px; }
+    button { border: 0; border-radius: 7px; padding: 11px 14px; background: #087b70; color: white; font-weight: bold; cursor: pointer; margin: 5px 6px 5px 0; }
+    button.secondary { background: #526574; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .assignment { border: 1px solid #dce4e9; border-radius: 9px; padding: 14px; margin: 12px 0; }
+    .message { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; }
+    .status { display: inline-block; padding: 5px 9px; border-radius: 20px; background: #e7f4ef; color: #17643e; font-size: 12px; font-weight: bold; }
+    footer { color: #60717e; font-size: 12px; padding: 8px 2px; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>SEJU Health</h1>
+    <h2>Shortage Intelligence · Demo access administration</h2>
+    <div class="warning">STAGING ONLY · SYNTHETIC DEMONSTRATION · REVIEWER CONTROLLED</div>
+    <p class="muted">This page can create only the two pre-approved, pharmacy-specific viewer assignments. It does not grant reviewer access or write to pharmacy operations.</p>
+  </section>
+
+  <section class="card" id="loginPanel">
+    <h2>Platform reviewer sign-in</h2>
+    <p class="muted">An active SEJU platform reviewer account is required.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="Reviewer email">
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+    <button id="loginButton">Sign in</button>
+    <p id="loginMessage" class="message" role="status"></p>
+  </section>
+
+  <section class="card hidden" id="adminPanel">
+    <p id="signedIn" class="muted"></p>
+    <span class="status">ACTIVE PLATFORM REVIEWER VERIFIED</span>
+    <button class="secondary" id="refreshButton">Refresh access status</button>
+    <button class="secondary" id="logoutButton">Sign out</button>
+    <p id="adminMessage" class="message" role="status">Checking reviewer authorisation…</p>
+    <div id="assignments" class="hidden">
+      <div class="assignment">
+        <h2>Pharmacy A · Viewer</h2>
+        <p><strong>Account:</strong> genhealth096@gmail.com</p>
+        <p><strong>Scope:</strong> SEJU Demo Pharmacy A only</p>
+        <button id="grantA">Grant Pharmacy A viewer access</button>
+        <p id="statusA" class="message muted"></p>
+      </div>
+      <div class="assignment">
+        <h2>Pharmacy B · Viewer</h2>
+        <p><strong>Account:</strong> seju.pharmacy004.test@example.com</p>
+        <p><strong>Scope:</strong> SEJU Demo Pharmacy B only</p>
+        <button id="grantB">Grant Pharmacy B viewer access</button>
+        <p id="statusB" class="message muted"></p>
+      </div>
+    </div>
+  </section>
+  <footer>SEJU Health staging only · No service-role key · No operational stock, orders, prescriptions, payments, notifications or deliveries are modified.</footer>
+</main>
+<script>
+(() => {
+  "use strict";
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const SCENARIO_ID = "06d4f76f-a565-4fba-a7c7-940d16960947";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  const targets = {
+    A: { userId: "91ab4a11-c9ce-44db-ba94-96bd50cdba8b", email: "genhealth096@gmail.com", pharmacyId: "a6849b9c-e00a-423d-98d8-1172ef79bcba", pharmacyName: "SEJU Demo Pharmacy A" },
+    B: { userId: "8348e6d1-2f16-4a8c-9751-76c04fba99e1", email: "seju.pharmacy004.test@example.com", pharmacyId: "76cd3fb6-e072-400f-b4af-3155f4c63f67", pharmacyName: "SEJU Demo Pharmacy B" }
+  };
+  const el = id => document.getElementById(id);
+  let sequence = 0;
+
+  function setMessage(id, value) { el(id).textContent = value || ""; }
+  function showSignedOut() {
+    sequence++;
+    el("loginPanel").classList.remove("hidden");
+    el("adminPanel").classList.add("hidden");
+    el("assignments").classList.add("hidden");
+    setMessage("loginMessage", "");
+    setMessage("adminMessage", "");
+    ["A", "B"].forEach(k => setMessage("status" + k, ""));
+  }
+
+  async function verifyReviewer() {
+    const current = ++sequence;
+    el("adminPanel").classList.remove("hidden");
+    el("assignments").classList.add("hidden");
+    el("loginPanel").classList.add("hidden");
+    setMessage("adminMessage", "Verifying signed-in user and active reviewer status…");
+
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (current !== sequence) return false;
+    if (authError || !auth.user) {
+      setMessage("adminMessage", "Session could not be verified. Please sign in again.");
+      return false;
+    }
+    el("signedIn").textContent = "Signed in as: " + (auth.user.email || "authenticated user");
+
+    const { data: reviewer, error: reviewerError } = await client.rpc("seju_demo_is_active_reviewer");
+    if (current !== sequence) return false;
+    if (reviewerError || reviewer !== true) {
+      setMessage("adminMessage", "Access denied. An active SEJU platform reviewer is required. No access changes were made." +
+        (reviewerError ? " " + reviewerError.message : ""));
+      return false;
+    }
+
+    setMessage("adminMessage", "Reviewer verified. Checking the two approved assignments…");
+    const { data: rows, error } = await client.from("seju_demo_access")
+      .select("id,user_id,demo_pharmacy_id,access_role,is_active,scenario_id")
+      .eq("scenario_id", SCENARIO_ID)
+      .in("user_id", [targets.A.userId, targets.B.userId]);
+    if (current !== sequence) return false;
+    if (error) {
+      setMessage("adminMessage", "Could not inspect existing access records. No grants can be made. " + error.message);
+      return false;
+    }
+    for (const key of ["A", "B"]) {
+      const t = targets[key];
+      const active = (rows || []).filter(r => r.user_id === t.userId && r.is_active);
+      if (active.length === 0) setMessage("status" + key, "No active demo access currently recorded.");
+      else if (active.length === 1 && active[0].access_role === "viewer" && active[0].demo_pharmacy_id === t.pharmacyId) {
+        setMessage("status" + key, "Already correctly assigned. Grant button disabled. Access ID: " + active[0].id);
+      } else {
+        setMessage("status" + key, "An unexpected active assignment exists. Automatic grant blocked; reviewer investigation required.");
+      }
+      el("grant" + key).disabled = active.length > 0;
+    }
+    el("assignments").classList.remove("hidden");
+    setMessage("adminMessage", "Reviewer verified. Only the two fixed pharmacy-specific viewer assignments are available.");
+    return true;
+  }
+
+  async function grant(key) {
+    const button = el("grant" + key);
+    button.disabled = true;
+    setMessage("status" + key, "Rechecking reviewer identity and existing assignment…");
+    const ok = await verifyReviewer();
+    if (!ok) return;
+    const t = targets[key];
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (authError || !auth.user) {
+      setMessage("status" + key, "Authenticated session unavailable. No grant attempted.");
+      return;
+    }
+    const { data: reviewer, error: reviewerError } = await client.rpc("seju_demo_is_active_reviewer");
+    if (reviewerError || reviewer !== true) {
+      setMessage("status" + key, "Reviewer authorisation failed. No grant attempted.");
+      return;
+    }
+    const { data: existing, error: existingError } = await client.from("seju_demo_access")
+      .select("id,user_id,demo_pharmacy_id,access_role,is_active")
+      .eq("scenario_id", SCENARIO_ID).eq("user_id", t.userId).eq("is_active", true);
+    if (existingError || (existing || []).length > 0) {
+      setMessage("status" + key, existingError ? "Could not check for duplicate access. Grant blocked." : "An active assignment already exists. Grant blocked.");
+      await verifyReviewer();
+      return;
+    }
+    setMessage("status" + key, "Calling the existing reviewer-authorised grant function…");
+    const { data: accessId, error } = await client.rpc("seju_demo_grant_access", {
+      p_scenario_id: SCENARIO_ID,
+      p_user_id: t.userId,
+      p_demo_pharmacy_id: t.pharmacyId,
+      p_access_role: "viewer"
+    });
+    if (error || !accessId) {
+      setMessage("status" + key, "Grant was not confirmed. " + (error ? error.message : "No access ID returned."));
+      await verifyReviewer();
+      return;
+    }
+    const { data: saved, error: savedError } = await client.from("seju_demo_access")
+      .select("id,user_id,demo_pharmacy_id,access_role,is_active,granted_by,grant_source")
+      .eq("id", accessId).maybeSingle();
+    if (savedError || !saved || !saved.is_active || saved.user_id !== t.userId ||
+        saved.demo_pharmacy_id !== t.pharmacyId || saved.access_role !== "viewer") {
+      setMessage("status" + key, "Function returned an ID, but the saved grant could not be fully verified. Stop and investigate. ID: " + accessId);
+      await verifyReviewer();
+      return;
+    }
+    const { data: audit, error: auditError } = await client.from("seju_demo_audit_events")
+      .select("id,event_type,target_user_id,event_details")
+      .eq("scenario_id", SCENARIO_ID).eq("target_user_id", t.userId)
+      .eq("event_type", "access_granted").order("created_at", { ascending: false }).limit(1);
+    setMessage("status" + key, "GRANT VERIFIED · " + t.email + " → " + t.pharmacyName +
+      "\nRole: viewer · Active: true · Access ID: " + accessId +
+      (auditError ? "\nAudit event read needs separate verification: " + auditError.message :
+       ((audit || []).length ? "\nAudit event visible: " + audit[0].id : "\nAudit event not visible yet; verify audit record before closing checkpoint.")));
+    await verifyReviewer();
+  }
+
+  async function login() {
+    const email = el("email").value.trim();
+    const password = el("password").value;
+    if (!email || !password) { setMessage("loginMessage", "Enter reviewer email and password."); return; }
+    el("loginButton").disabled = true;
+    setMessage("loginMessage", "Signing in…");
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    el("loginButton").disabled = false;
+    if (error) setMessage("loginMessage", "Sign-in failed: " + error.message);
+    else { setMessage("loginMessage", "Sign-in successful. Verifying reviewer access…"); await verifyReviewer(); }
+  }
+
+  el("loginButton").addEventListener("click", login);
+  el("refreshButton").addEventListener("click", verifyReviewer);
+  el("logoutButton").addEventListener("click", async () => { await client.auth.signOut(); showSignedOut(); });
+  el("grantA").addEventListener("click", () => grant("A"));
+  el("grantB").addEventListener("click", () => grant("B"));
+  client.auth.onAuthStateChange((event, session) => {
+    if (session) { setTimeout(() => verifyReviewer(), 0); }
+    else showSignedOut();
+  });
+  client.auth.getSession().then(({ data }) => {
+    if (data && data.session) verifyReviewer();
+    else showSignedOut();
+  });
+})();
+</script>
+</body>
+</html>
