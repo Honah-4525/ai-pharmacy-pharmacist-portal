@@ -195,8 +195,12 @@
     }
     const { data: audit, error: auditError } = await client.from("seju_demo_audit_events")
       .select("id,event_type,target_user_id,event_details")
-      .eq("scenario_id", SCENARIO_ID).eq("target_user_id", t.userId)
-      .eq("event_type", "access_granted").order("created_at", { ascending: false }).limit(1);
+      .eq("scenario_id", SCENARIO_ID)
+      .eq("target_user_id", t.userId)
+      .eq("event_type", "access_granted")
+      .contains("event_details", { access_id: accessId })
+      .order("created_at", { ascending: false })
+      .limit(1);
     const grantConfirmation = "GRANT VERIFIED · " + t.email + " → " + t.pharmacyName +
       "\nRole: viewer · Active: true · Access ID: " + accessId +
       (auditError ? "\nAudit event read needs separate verification: " + auditError.message :
