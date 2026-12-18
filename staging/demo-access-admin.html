@@ -167,9 +167,11 @@
     } catch (error) {
       setMessage("status" + key, "Unexpected error; grant outcome must be checked before retrying. " + (error && error.message ? error.message : String(error)));
     } finally {
+      const outcomeMessage = el("status" + key).textContent;
       activeGrantKey = null;
       button.textContent = originalLabel;
       await verifyReviewer();
+      if (outcomeMessage) setMessage("status" + key, outcomeMessage);
     }
   }
 
@@ -194,8 +196,7 @@
       .select("id,user_id,demo_pharmacy_id,access_role,is_active")
       .eq("scenario_id", SCENARIO_ID).eq("user_id", t.userId).eq("is_active", true);
     if (existingError || (existing || []).length > 0) {
-      setMessage("status" + key, existingError ? "Could not check for duplicate access. Grant blocked." : "An active assignment already exists. Grant blocked.");
-      await verifyReviewer();
+      setMessage("status" + key, existingError ? "Could not check for duplicate access. Grant blocked. " + existingError.message : "An active assignment already exists. Grant blocked.");
       return;
     }
     setMessage("status" + key, "Calling the existing reviewer-authorised grant function…");
@@ -207,7 +208,6 @@
     });
     if (error || !accessId) {
       setMessage("status" + key, "Grant was not confirmed. " + (error ? error.message : "No access ID returned."));
-      await verifyReviewer();
       return;
     }
     const { data: saved, error: savedError } = await client.from("seju_demo_access")
@@ -215,8 +215,7 @@
       .eq("id", accessId).maybeSingle();
     if (savedError || !saved || !saved.is_active || saved.user_id !== t.userId ||
         saved.demo_pharmacy_id !== t.pharmacyId || saved.access_role !== "viewer") {
-      setMessage("status" + key, "Function returned an ID, but the saved grant could not be fully verified. Stop and investigate. ID: " + accessId);
-      await verifyReviewer();
+      setMessage("status" + key, "Function returned an ID, but the saved grant could not be fully verified. Stop and investigate. ID: " + accessId + (savedError ? " " + savedError.message : ""));
       return;
     }
     const { data: audit, error: auditError } = await client.from("seju_demo_audit_events")
