@@ -83,6 +83,8 @@
   };
   const el = id => document.getElementById(id);
   let sequence = 0;
+  let verificationPromise = null;
+  let activeGrantKey = null;
 
   function setMessage(id, value) { el(id).textContent = value || ""; }
   function showSignedOut() {
@@ -95,7 +97,13 @@
     ["A", "B"].forEach(k => setMessage("status" + k, ""));
   }
 
-  async function verifyReviewer() {
+  function verifyReviewer() {
+    if (verificationPromise) return verificationPromise;
+    verificationPromise = verifyReviewerRun().finally(() => { verificationPromise = null; });
+    return verificationPromise;
+  }
+
+  async function verifyReviewerRun() {
     const current = ++sequence;
     el("adminPanel").classList.remove("hidden");
     el("assignments").classList.add("hidden");
@@ -139,7 +147,7 @@
       } else {
         setMessage("status" + key, "An unexpected active assignment exists. Automatic grant blocked; reviewer investigation required.");
       }
-      el("grant" + key).disabled = active.length > 0;
+      el("grant" + key).disabled = active.length > 0 || activeGrantKey === key;
     }
     el("assignments").classList.remove("hidden");
     el("reviewerBadge").classList.remove("hidden");
@@ -148,6 +156,24 @@
   }
 
   async function grant(key) {
+    if (activeGrantKey) return;
+    activeGrantKey = key;
+    const button = el("grant" + key);
+    const originalLabel = button.textContent;
+    button.textContent = "Processing grant…";
+    button.disabled = true;
+    try {
+      await grantRun(key);
+    } catch (error) {
+      setMessage("status" + key, "Unexpected error; grant outcome must be checked before retrying. " + (error && error.message ? error.message : String(error)));
+    } finally {
+      activeGrantKey = null;
+      button.textContent = originalLabel;
+      await verifyReviewer();
+    }
+  }
+
+  async function grantRun(key) {
     const button = el("grant" + key);
     button.disabled = true;
     setMessage("status" + key, "Rechecking reviewer identity and existing assignment…");
