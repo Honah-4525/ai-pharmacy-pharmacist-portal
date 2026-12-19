@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEJU Health | Wholesale Receipt Idempotency Test</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:Arial,sans-serif;color:#173042;background:#f3f6f8}body{margin:0;padding:18px}.wrap{max-width:680px;margin:20px auto}.card{background:#fff;border-radius:12px;padding:20px;margin-bottom:15px;box-shadow:0 2px 9px #0001}h1{font-size:23px;color:#087b70}.warn{background:#fff2dc;color:#8a4b08;padding:10px;border-radius:8px;font-weight:bold}label{display:block;font-weight:bold;margin-top:12px}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0;border:1px solid #cbd5dc;border-radius:7px;font-size:15px}button{background:#087b70;color:white;border:0;font-weight:bold}button.secondary{background:#526574}button:disabled{opacity:.55}.out{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3f5;padding:12px;border-radius:7px}.muted{color:#5f7180;font-size:14px}
+</style>
+</head>
+<body><main class="wrap">
+<section class="card"><h1>SEJU Health</h1><h2>Wholesale Receipt Idempotency Test</h2><p class="warn">STAGING ONLY · SYNTHETIC DATA · DO NOT USE FOR REAL RECEIPTS OR STOCK</p><p>This isolated test page calls only the receipt RPC. It does not create purchase orders or fulfilments.</p><p id="session" class="muted">Checking signed-in session…</p><button id="signin" class="secondary" hidden>Return to staging pharmacist portal to sign in</button></section>
+<section class="card"><h2>Test inputs</h2>
+<label for="request">Idempotency request UUID</label><input id="request" autocomplete="off" placeholder="Tap Generate test UUID">
+<button id="generate" class="secondary">Generate test UUID</button>
+<label for="line">Synthetic fulfilment line UUID</label><input id="line" autocomplete="off" placeholder="Paste the synthetic fulfilment line UUID">
+<label for="qty">Quantity received (integer)</label><input id="qty" type="number" min="1" max="10" step="1" value="1">
+<label for="condition">Receipt condition</label><select id="condition"><option value="good">good</option><option value="damaged">damaged</option><option value="short">short</option></select>
+<label for="reason">Discrepancy reason (only if condition is not good)</label><input id="reason" maxlength="500" placeholder="Describe synthetic discrepancy">
+<p class="muted">The test line UUID must belong to a synthetic fulfilment for SEJU ONBOARDING TEST PHARMACY 003. The database function remains responsible for authorization and validation.</p>
+<button id="submit" disabled>Record synthetic receipt</button><button id="repeat" class="secondary" disabled>Repeat exact request (idempotency check)</button>
+<div id="result" class="out">No RPC has been called.</div></section>
+<section class="card"><h2>Safety notes</h2><p class="muted">A receipt call may change synthetic fulfillment receipt quantities and append an event. Each button requires confirmation. Do not use this page for operational receipts. No credentials are requested or stored by this page.</p><p><a href="index.html">Return to staging portal</a></p></section>
+</main>
+<script>
+(function(){
+ const URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+ const KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+ const db=window.supabase.createClient(URL,KEY);
+ const $=id=>document.getElementById(id);
+ let session=null, lastArgs=null;
+ function validUuid(v){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v.trim())}
+ async function check(){const {data,error}=await db.auth.getSession();session=data?.session||null;
+   $("session").textContent=error?"Session check failed: "+error.message:session?"Signed in as "+(session.user.email||session.user.id):"No active session. Sign in via the staging portal first.";
+   $("signin").hidden=!!session; $("submit").disabled=!session; $("repeat").disabled=!session||!lastArgs;}
+ $("signin").onclick=()=>location.href="index.html";
+ $("generate").onclick=()=>{$("request").value=crypto.randomUUID();lastArgs=null;$("repeat").disabled=true;};
+ function collect(){const req=$("request").value.trim(),line=$("line").value.trim(),q=Number($("qty").value),cond=$("condition").value,reason=$("reason").value.trim();
+ if(!validUuid(req)||!validUuid(line))throw Error("Both UUID fields must contain valid UUIDs.");
+ if(!Number.isInteger(q)||q<1||q>10)throw Error("Quantity must be an integer from 1 to 10 (synthetic listing is limited).");
+ if(cond!=="good"&&!reason)throw Error("Provide a discrepancy reason for a non-good condition.");
+ return {p_request_id:req,p_fulfilment_line_id:line,p_quantity_received:q,p_receipt_condition:cond,p_discrepancy_reason:cond==="good"?null:reason};}
+ async function call(args,repeat){if(!session)throw Error("No signed-in session. Sign in through staging portal.");
+ const action=repeat?"repeat the identical idempotency request":"record a synthetic receipt";
+ if(!confirm("STAGING SYNTHETIC DATA ONLY. This may change receipt quantities and append an audit event. Confirm you want to "+action+"?"))return;
+ $("submit").disabled=true;$("repeat").disabled=true;$("result").textContent="Calling receipt RPC…";
+ try{const {data,error}=await db.rpc("record_seju_wholesale_fulfilment_receipt",args);
+ if(error)throw error;
+ $("result").textContent=JSON.stringify({result_id:data,request_id:args.p_request_id,exact_request_repeated:repeat,notice:"Check backend audit/quantity read-only after this result. This UI response alone does not prove no duplicate stock movement."},null,2);
+ lastArgs=args;$("repeat").disabled=false;
+ }catch(e){$("result").textContent="RPC failed: "+(e.message||String(e));}
+ finally{$("submit").disabled=!session;}
+ }
+ $("submit").onclick=()=>{try{lastArgs=collect();call(lastArgs,false);}catch(e){$("result").textContent=e.message;}};
+ $("repeat").onclick=()=>{if(lastArgs)call(lastArgs,true);};
+ db.auth.onAuthStateChange(()=>{check();});check();
+})();
+</script></body></html>
