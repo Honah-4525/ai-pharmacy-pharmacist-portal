@@ -16,9 +16,9 @@
 <button id="generate" class="secondary">Generate test UUID</button>
 <label for="line">Synthetic fulfilment line UUID</label><input id="line" autocomplete="off" placeholder="Paste the synthetic fulfilment line UUID">
 <label for="qty">Quantity received (integer)</label><input id="qty" type="number" min="1" max="10" step="1" value="1">
-<label for="condition">Receipt condition</label><select id="condition"><option value="good">good</option><option value="damaged">damaged</option><option value="short">short</option></select>
+<label for="condition">Receipt condition</label><select id="condition"><option value="good">good</option><option value="damaged">damaged</option><option value="expired">expired</option><option value="wrong_item">wrong_item</option><option value="other">other</option></select>
 <label for="reason">Discrepancy reason (only if condition is not good)</label><input id="reason" maxlength="500" placeholder="Describe synthetic discrepancy">
-<p class="muted">The test line UUID must belong to a synthetic fulfilment for SEJU ONBOARDING TEST PHARMACY 003. The database function remains responsible for authorization and validation.</p>
+<p class="muted">Fail-closed safety: the test line UUID must be explicitly allowlisted in page source after a read-only audit verifies it is a synthetic fulfilment for Pharmacy 003. Until then, RPC calls are blocked. The database function remains responsible for authorization and validation.</p>
 <button id="submit" disabled>Record synthetic receipt</button><button id="repeat" class="secondary" disabled>Repeat exact request (idempotency check)</button>
 <div id="result" class="out">No RPC has been called.</div></section>
 <section class="card"><h2>Safety notes</h2><p class="muted">A receipt call may change synthetic fulfillment receipt quantities and append an event. Each button requires confirmation. Do not use this page for operational receipts. No credentials are requested or stored by this page.</p><p><a href="index.html">Return to staging portal</a></p></section>
@@ -27,7 +27,7 @@
 (function(){
  const URL="https://vnvzgmeoywpcsqwuqnbg.supabase.co";
  const KEY="sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
- const db=window.supabase.createClient(URL,KEY);
+ const db=window.supabase.createClient(URL,KEY);\n // Fail-closed: no fulfilment line is authorized by this test UI until an audited synthetic line UUID is explicitly allowlisted.\n const ALLOWED_SYNTHETIC_FULFILMENT_LINES=[];
  const $=id=>document.getElementById(id);
  let session=null, lastArgs=null;
  function validUuid(v){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v.trim())}
@@ -37,7 +37,7 @@
  $("signin").onclick=()=>location.href="index.html";
  $("generate").onclick=()=>{$("request").value=crypto.randomUUID();lastArgs=null;$("repeat").disabled=true;};
  function collect(){const req=$("request").value.trim(),line=$("line").value.trim(),q=Number($("qty").value),cond=$("condition").value,reason=$("reason").value.trim();
- if(!validUuid(req)||!validUuid(line))throw Error("Both UUID fields must contain valid UUIDs.");
+ if(!validUuid(req)||!validUuid(line))throw Error("Both UUID fields must contain valid UUIDs.");\n if(!ALLOWED_SYNTHETIC_FULFILMENT_LINES.includes(line))throw Error("This fulfilment line is not allowlisted for the synthetic test. Do not enter a real line UUID.");
  if(!Number.isInteger(q)||q<1||q>10)throw Error("Quantity must be an integer from 1 to 10 (synthetic listing is limited).");
  if(cond!=="good"&&!reason)throw Error("Provide a discrepancy reason for a non-good condition.");
  return {p_request_id:req,p_fulfilment_line_id:line,p_quantity_received:q,p_receipt_condition:cond,p_discrepancy_reason:cond==="good"?null:reason};}
