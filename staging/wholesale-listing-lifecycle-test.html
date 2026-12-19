@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEJU Health | Wholesale Listing Lifecycle Test</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; background: #f3f6f8; color: #172b3a; font-family: Arial, sans-serif; }
+    main { max-width: 760px; margin: 24px auto; }
+    .card { background: #fff; padding: 22px; border-radius: 12px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    h1 { color: #087b70; font-size: 25px; margin-top: 0; }
+    h2 { font-size: 19px; }
+    label { display: block; font-weight: 600; margin: 13px 0 5px; }
+    input { width: 100%; padding: 12px; border: 1px solid #ccd5dc; border-radius: 7px; font-size: 16px; }
+    button { width: 100%; padding: 13px; margin-top: 12px; border: 0; border-radius: 7px; background: #087b70; color: white; font-size: 15px; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #526574; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .status { display: inline-block; background: #fff4df; color: #8a4b08; border-radius: 14px; padding: 6px 10px; font-size: 12px; }
+    .muted { color: #60717e; font-size: 14px; line-height: 1.5; }
+    .message { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+    .hidden { display: none; }
+    .warning { background: #fff4df; border-left: 4px solid #d18b24; padding: 12px; line-height: 1.5; }
+    .success { color: #17643e; }
+    a { color: #087b70; }
+    code { overflow-wrap: anywhere; }
+    dl { display: grid; grid-template-columns: minmax(125px, 1fr) 2fr; gap: 8px 12px; font-size: 14px; }
+    dt { color: #60717e; } dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>SEJU Health</h1>
+    <p>Wholesale listing lifecycle — controlled staging test</p>
+    <p class="status">STAGING ONLY · SYNTHETIC DATA ONLY</p>
+    <p class="warning"><strong>Single-purpose test:</strong> this page can publish exactly one pre-existing synthetic draft listing. It cannot create or edit listings, change prices or quantities, pause or withdraw listings, create orders, change pharmacy inventory, process payments, or contact suppliers. The action is recorded in the immutable listing audit log.</p>
+    <p><a href="index.html">Return to the staging portal</a></p>
+  </section>
+
+  <section class="card" id="loginPanel">
+    <h2>Synthetic wholesaler sign in</h2>
+    <p class="muted">Sign in with the existing synthetic wholesaler account. Your password is sent only to Supabase Auth for sign-in; this page does not display or store it.</p>
+    <label for="email">Test account email</label>
+    <input id="email" type="email" autocomplete="username" placeholder="wholesaler test account email">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+    <button id="loginButton" type="button">Sign in</button>
+    <div class="message" id="loginMessage" role="status"></div>
+  </section>
+
+  <section class="card hidden" id="testPanel">
+    <h2>Fixed synthetic listing</h2>
+    <p id="signedInAs" class="muted"></p>
+    <dl>
+      <dt>Wholesaler</dt><dd>SEJU SYNTHETIC WHOLESALER 001</dd>
+      <dt>Listing code</dt><dd>SEJU-AUDIT-TEST-001</dd>
+      <dt>Listing ID</dt><dd><code>c7404a75-87f2-4e53-9eb9-fffa5b44b4c0</code></dd>
+      <dt>Medicine</dt><dd>SEJU TEST ONLY — Synthetic Test Medicine</dd>
+      <dt>Current expected state</dt><dd>Draft</dd>
+      <dt>Requested action</dt><dd>Publish</dd>
+      <dt>Fixed audit reason</dt><dd>Approved synthetic staging lifecycle test</dd>
+    </dl>
+    <p class="muted">The server-side RPC independently checks the authenticated user's active wholesaler membership, role, wholesaler verification status, and listing transition. This page has no editable identifiers or action parameters.</p>
+    <button id="publishButton" type="button">Publish the one synthetic test listing</button>
+    <div class="message" id="testMessage" role="status"></div>
+    <button class="secondary" id="logoutButton" type="button">Sign out</button>
+  </section>
+</main>
+<script>
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  const LISTING_ID = "c7404a75-87f2-4e53-9eb9-fffa5b44b4c0";
+  const AUDIT_REASON = "Approved synthetic staging lifecycle test";
+  const loginPanel = document.getElementById("loginPanel");
+  const testPanel = document.getElementById("testPanel");
+  const loginMessage = document.getElementById("loginMessage");
+  const testMessage = document.getElementById("testMessage");
+  let currentUser = null;
+  let requestInProgress = false;
+  let publishAttempted = false;
+
+  function showMessage(target, value) { target.textContent = value || ""; }
+
+  function showLogin() {
+    currentUser = null;
+    testPanel.classList.add("hidden");
+    loginPanel.classList.remove("hidden");
+    showMessage(testMessage, "");
+  }
+
+  function showTest(session) {
+    currentUser = session.user;
+    loginPanel.classList.add("hidden");
+    testPanel.classList.remove("hidden");
+    document.getElementById("signedInAs").textContent =
+      "Signed in as: " + (session.user.email || "authenticated user") +
+      " · User ID: " + session.user.id;
+    showMessage(loginMessage, "");
+  }
+
+  async function login() {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    if (!email || !password) {
+      showMessage(loginMessage, "Enter the synthetic test account email and password.");
+      return;
+    }
+    const button = document.getElementById("loginButton");
+    button.disabled = true;
+    showMessage(loginMessage, "Signing in...");
+    const { error } = await client.auth.signInWithPassword({ email, password });
+    button.disabled = false;
+    if (error) showMessage(loginMessage, "Sign-in failed: " + error.message);
+  }
+
+  async function publishListing() {
+    if (!currentUser || requestInProgress || publishAttempted) return;
+    const confirmed = window.confirm(
+      "STAGING TEST ONLY: publish exactly SEJU-AUDIT-TEST-001? " +
+      "This changes the one fixed listing from draft to published and records an immutable audit event. " +
+      "It does not create an order, change stock, or process payment."
+    );
+    if (!confirmed) return;
+
+    const button = document.getElementById("publishButton");
+    requestInProgress = true;
+    publishAttempted = true;
+    button.disabled = true;
+    showMessage(testMessage, "Submitting the authenticated listing lifecycle request...");
+
+    const { data, error } = await client.rpc("manage_seju_wholesale_listing", {
+      p_listing_id: LISTING_ID,
+      p_action: "publish",
+      p_reason: AUDIT_REASON
+    });
+
+    requestInProgress = false;
+    if (error) {
+      showMessage(testMessage,
+        "The RPC returned an error: " + error.message +
+        "\nNo automatic retry will be made. Ask for a read-only database check of the listing and audit log before attempting anything again.");
+      return;
+    }
+
+    button.textContent = "Publish request completed";
+    showMessage(testMessage,
+      "RPC succeeded. Returned result: " + JSON.stringify(data) +
+      "\nExpected state: published. An independent database check is still required to confirm the listing and its audit event.");
+    testMessage.classList.add("success");
+  }
+
+  document.getElementById("loginButton").addEventListener("click", login);
+  document.getElementById("publishButton").addEventListener("click", publishListing);
+  document.getElementById("logoutButton").addEventListener("click", async () => {
+    await client.auth.signOut();
+    showLogin();
+  });
+
+  client.auth.onAuthStateChange((_event, session) => {
+    if (session) showTest(session);
+    else showLogin();
+  });
+
+  client.auth.getSession().then(({ data, error }) => {
+    if (!error && data.session) showTest(data.session);
+  });
+</script>
+</body>
+</html>
