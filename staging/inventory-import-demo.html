@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEJU Health | Inventory Import Assistant Demo</title>
+<style>
+:root{--ink:#17313b;--muted:#627782;--teal:#087d73;--teal2:#e7f5f2;--line:#dce6e8;--bg:#f3f7f7;--amber:#fff4dc;--red:#fff0ed;--green:#eaf7ef}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Arial,sans-serif}.wrap{max-width:1120px;margin:auto;padding:20px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.brand{font-size:23px;font-weight:800;letter-spacing:.2px}.brand span{color:var(--teal)}.tag{font-size:12px;color:#77500b;background:var(--amber);padding:6px 10px;border-radius:20px;font-weight:700}.hero{background:#123b42;color:white;border-radius:18px;padding:25px;margin:18px 0}.hero h1{font-size:clamp(25px,4vw,36px);line-height:1.15;margin:0 0 9px}.hero p{margin:0;color:#d6e9e7;max-width:740px}.notice{margin-top:15px;padding:10px 12px;background:#fff4dc;color:#65470b;border-radius:9px;font-size:13px;font-weight:700}.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:16px 0}.step{background:white;border:1px solid var(--line);border-radius:11px;padding:12px;color:var(--muted);font-size:13px}.step b{display:block;color:var(--ink);font-size:14px;margin-bottom:3px}.step.active{border-color:var(--teal);background:var(--teal2)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.card{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:15px;min-width:0}.card h2{font-size:18px;margin:0 0 8px}.muted{color:var(--muted);font-size:13px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}button,.button{border:0;border-radius:8px;padding:11px 15px;background:var(--teal);color:white;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block;font-size:14px}button.secondary,.button.secondary{background:#eaf0f1;color:var(--ink)}button:disabled{opacity:.45;cursor:not-allowed}input[type=file]{width:100%;padding:12px;border:1px dashed #9db3b7;border-radius:9px;background:#fbfdfd}label{font-weight:700;font-size:13px;display:block;margin:12px 0 6px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:12px 0}.metric{border:1px solid var(--line);border-radius:10px;padding:12px}.metric strong{display:block;font-size:24px}.metric span{font-size:12px;color:var(--muted)}.tablewrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px;min-width:650px}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#f7faf9;color:#52666e}.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#eef2f3;font-size:11px;font-weight:700}.ok{background:var(--green);color:#17623b}.warn{background:var(--amber);color:#79520b}.bad{background:var(--red);color:#9b3325}.log{background:#f7faf9;border-radius:9px;padding:12px;font-size:13px;white-space:pre-wrap}.hidden{display:none!important}.footer{color:var(--muted);font-size:12px;text-align:center;padding:12px}.progress{height:8px;background:#e6eeee;border-radius:20px;overflow:hidden;margin:10px 0}.progress div{height:100%;width:0;background:var(--teal);transition:width .25s}@media(max-width:760px){.wrap{padding:13px}.grid{grid-template-columns:1fr}.steps{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:1fr 1fr}.hero{padding:20px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top"><div class="brand">SEJU <span>Health</span></div><div class="tag">STAGING DEMO · SYNTHETIC DATA ONLY</div></header>
+<section class="hero">
+<h1>Inventory Import Assistant</h1>
+<p>Bring an existing pharmacy spreadsheet into a guided review: preview records, match medicines to the SEJU catalogue, catch data issues and prepare a controlled import decision.</p>
+<div class="notice">SIMULATED — NO REAL INVENTORY CHANGED. Your selected file is read locally in this browser and is not uploaded or saved.</div>
+</section>
+<nav class="steps" aria-label="Import steps">
+<div class="step active" id="s1"><b>01 · Select file</b>CSV spreadsheet</div><div class="step" id="s2"><b>02 · Review rows</b>Preview and validate</div><div class="step" id="s3"><b>03 · Confirm mapping</b>Catalogue matches</div><div class="step" id="s4"><b>04 · Simulate</b>Review outcome</div>
+</nav>
+<section class="grid">
+<div class="card">
+<h2>1. Choose a pharmacy file</h2>
+<p class="muted">Use a synthetic CSV with columns for medicine, quantity, batch number and expiry date. Maximum 500 data rows and 10 MB for this demonstration.</p>
+<label for="file">Select CSV file</label><input id="file" type="file" accept=".csv,text/csv">
+<div class="actions"><button class="secondary" id="sample">Use sample spreadsheet</button><button id="read" disabled>Preview spreadsheet</button></div>
+<p id="filemsg" class="muted" aria-live="polite">No file selected.</p>
+</div>
+<div class="card">
+<h2>What SEJU checks</h2>
+<ul class="muted">
+<li>Medicine names matched against the existing catalogue.</li>
+<li>Quantity is a positive whole number.</li>
+<li>Batch number and expiry are present and valid.</li>
+<li>Duplicate medicine + batch + expiry combinations are flagged.</li>
+<li>Expired products are blocked from a successful simulation.</li>
+<li>Unmatched medicines require human confirmation; no catalogue items are created.</li>
+</ul>
+<p class="muted"><b>File handling:</b> this prototype does not send the file to a server. It uses only the current browser session.</p>
+</div>
+</section>
+<section class="card hidden" id="review">
+<h2>2. Spreadsheet preview</h2><p class="muted" id="summary">Review the rows detected in your file.</p>
+<div class="metrics" id="metrics"></div>
+<div class="tablewrap"><table><thead><tr><th>Source row</th><th>Medicine</th><th>Quantity</th><th>Batch</th><th>Expiry</th><th>Validation</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="actions"><button class="secondary" id="back">Choose another file</button><button id="map">Continue to medicine matching</button></div>
+</section>
+<section class="card hidden" id="mapping">
+<h2>3. Confirm medicine matches</h2><p class="muted">The suggestions below use a small synthetic catalogue for this demonstration. A real deployment will use the existing SEJU medicines catalogue. Confirm each match before simulation.</p>
+<div id="mappingRows"></div>
+<div class="actions"><button class="secondary" id="backReview">Back to preview</button><button id="simulate">Run simulated review</button></div>
+</section>
+<section class="card hidden" id="result">
+<h2>4. Simulated import outcome</h2><div class="pill warn">SIMULATED — NO REAL INVENTORY CHANGED</div>
+<div class="metrics" id="resultMetrics"></div><div class="progress"><div id="bar"></div></div>
+<div class="log" id="log" role="status"></div>
+<div class="actions"><button class="secondary" id="restart">Start another demo</button><button id="download">Download demonstration result</button></div>
+</section>
+<div class="footer">SEJU Health · Healthcare, Connected · Investor demonstration prototype · Synthetic data only</div>
+</div>
+<script>
+(function(){
+"use strict";
+const catalogue=["Paracetamol 500mg tablets","Amoxicillin 500mg capsules","Artemether/Lumefantrine 20/120mg tablets","Cetirizine 10mg tablets","Oral Rehydration Salts sachets","Metformin 500mg tablets"];
+const aliases={"paracetamol":"Paracetamol 500mg tablets","paracetamol 500mg":"Paracetamol 500mg tablets","amoxicillin":"Amoxicillin 500mg capsules","amoxicillin 500mg":"Amoxicillin 500mg capsules","artemether lumefantrine":"Artemether/Lumefantrine 20/120mg tablets","ors":"Oral Rehydration Salts sachets","cetirizine":"Cetirizine 10mg tablets","metformin":"Metformin 500mg tablets"};
+const $=id=>document.getElementById(id);let fileText="",fileName="",records=[],resultRows=[],confirmed={};
+const sample="medicine,quantity,batch_number,expiry_date\nParacetamol 500mg,120,PCM-2601,2027-08-31\nAmoxicillin 500mg,60,AMX-2602,2027-05-31\nORS,40,ORS-2603,2027-11-30\nUnknown cough syrup,25,CS-2604,2027-09-30";
+function parseCSV(text){const out=[];let row=[],cell="",quoted=false;for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(ch===','&&!quoted){row.push(cell.trim());cell="";}else if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(cell.trim());if(row.some(v=>v!==""))out.push(row);row=[];cell="";}else cell+=ch;}if(cell.length||row.length){row.push(cell.trim());if(row.some(v=>v!==""))out.push(row);}if(quoted)throw Error("The CSV contains an unfinished quoted field.");return out;}
+function norm(v){return String(v||"").trim().toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function parse(){const matrix=parseCSV(fileText);if(matrix.length<2)throw Error("Add a header row and at least one medicine row.");const headers=matrix[0].map(norm);const find=names=>headers.findIndex(h=>names.includes(h));const ix={medicine:find(["medicine","medicine name","product","item"]),quantity:find(["quantity","qty","stock"]),batch:find(["batch number","batch","lot number","lot"]),expiry:find(["expiry date","expiry","expiration date"])};const missing=Object.entries(ix).filter(([,v])=>v<0).map(([k])=>k);if(missing.length)throw Error("Missing required column(s): "+missing.join(", ")+". Required: medicine, quantity, batch_number, expiry_date.");if(matrix.length-1>500)throw Error("This demonstration accepts up to 500 data rows.");const seen=new Set();return matrix.slice(1).map((r,i)=>{const medicine=(r[ix.medicine]||"").trim(),qty=(r[ix.quantity]||"").trim(),batch=(r[ix.batch]||"").trim(),expiry=(r[ix.expiry]||"").trim();const key=[norm(medicine),norm(batch),expiry].join("|");const issues=[];if(!medicine)issues.push("Medicine missing");if(!/^\d+$/.test(qty)||Number(qty)<=0)issues.push("Quantity must be a positive whole number");if(!batch)issues.push("Batch missing");if(!/^\d{4}-\d{2}-\d{2}$/.test(expiry)||Number.isNaN(Date.parse(expiry))||new Date(expiry).toISOString().slice(0,10)!==expiry)issues.push("Expiry must be YYYY-MM-DD");else if(expiry<new Date().toISOString().slice(0,10))issues.push("Expired batch");if(seen.has(key))issues.push("Duplicate medicine + batch + expiry");seen.add(key);const match=aliases[norm(medicine)]||catalogue.find(c=>norm(c)===norm(medicine))||"";return{row:i+2,medicine,quantity:qty,batch,expiry,issues,match,confirmed:!!match};});}
+function show(id){["review","mapping","result"].forEach(x=>$(x).classList.toggle("hidden",x!==id));["s1","s2","s3","s4"].forEach((x,i)=>$(x).classList.toggle("active",i<=({start:0,review:1,mapping:2,result:3}[id]??0)));}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function loadReview(){records=parse();const bad=records.filter(r=>r.issues.length).length,matched=records.filter(r=>r.match).length;$("summary").textContent=records.length+" data rows found in "+fileName+". Review all validation warnings before proceeding.";$("metrics").innerHTML=[["Rows",records.length],["Rows with issues",bad],["Suggested matches",matched],["Needs matching",records.length-matched]].map(x=>'<div class="metric"><strong>'+x[1]+'</strong><span>'+x[0]+'</span></div>').join("");$("rows").innerHTML=records.map(r=>'<tr><td>'+r.row+'</td><td>'+esc(r.medicine)+'</td><td>'+esc(r.quantity)+'</td><td>'+esc(r.batch)+'</td><td>'+esc(r.expiry)+'</td><td>'+ (r.issues.length?'<span class="pill bad">'+esc(r.issues.join("; "))+'</span>':'<span class="pill ok">Valid fields</span>')+'</td></tr>').join("");show("review");}
+$("file").addEventListener("change",async e=>{const f=e.target.files[0];fileText="";fileName="";$("read").disabled=true;if(!f){$("filemsg").textContent="No file selected.";return;}if(f.size>10*1024*1024){$("filemsg").textContent="File exceeds the 10 MB demo limit.";return;}if(!f.name.toLowerCase().endsWith(".csv")){$("filemsg").textContent="Please choose a CSV file. XLSX is not enabled in this prototype.";return;}try{fileText=await f.text();fileName=f.name;$("read").disabled=false;$("filemsg").textContent=f.name+" · "+Math.ceil(f.size/1024)+" KB · read locally in this browser.";}catch(err){$("filemsg").textContent="Could not read this file. Please choose it again.";}});
+$("sample").onclick=()=>{fileText=sample;fileName="seju-synthetic-sample.csv";$("read").disabled=false;$("filemsg").textContent="Synthetic sample loaded. No file upload required.";};
+$("read").onclick=()=>{try{loadReview();}catch(e){$("filemsg").textContent=e.message;}};
+$("back").onclick=()=>{fileText="";fileName="";$("file").value="";$("read").disabled=true;$("filemsg").textContent="Choose a CSV file or load the synthetic sample.";show("start");};
+$("map").onclick=()=>{const host=$("mappingRows");host.innerHTML=records.map((r,i)=>{const options=['<option value="">Choose a catalogue match</option>',...catalogue.map(c=>'<option '+(r.match===c?'selected':'')+' value="'+esc(c)+'">'+esc(c)+'</option>')].join("");return '<div class="card" style="margin:10px 0;padding:13px"><b>Row '+r.row+': '+esc(r.medicine)+'</b><div class="muted">Source quantity: '+esc(r.quantity)+' · Batch: '+esc(r.batch)+' · Expiry: '+esc(r.expiry)+'</div><label for="match'+i+'">SEJU catalogue match</label><select id="match'+i+'" data-index="'+i+'" style="width:100%;padding:10px;border:1px solid #ccd8da;border-radius:8px">'+options+'</select><div class="muted">'+(r.issues.length?'<span class="pill bad">'+esc(r.issues.join("; "))+'</span>':'<span class="pill ok">Source fields valid</span>')+'</div></div>';}).join("");show("mapping");};
+$("backReview").onclick=()=>show("review");
+$("simulate").onclick=()=>{records.forEach((r,i)=>{r.match=$("match"+i).value;r.confirmed=!!r.match;});resultRows=records.map(r=>({...r,simulationStatus:r.issues.length||!r.confirmed?"simulation_failed":"simulated"}));const success=resultRows.filter(r=>r.simulationStatus==="simulated").length,failed=resultRows.length-success;$("resultMetrics").innerHTML=[["Rows reviewed",resultRows.length],["Simulated success",success],["Flagged / failed",failed],["Real stock changes",0]].map(x=>'<div class="metric"><strong>'+x[1]+'</strong><span>'+x[0]+'</span></div>').join("");$("bar").style.width="100%";$("log").textContent="SIMULATION COMPLETE\n\n"+resultRows.map(r=>"Row "+r.row+": "+r.simulationStatus.toUpperCase()+" — "+r.medicine+(r.match?" → "+r.match:" — no confirmed catalogue match")+(r.issues.length?" — "+r.issues.join(", "):"")).join("\n")+"\n\nNo inventory tables were written. No medicine catalogue records were created. No supplier or pharmacy was contacted. Results exist only in this browser session.";show("result");};
+$("restart").onclick=()=>{records=[];resultRows=[];fileText="";fileName="";$("file").value="";$("read").disabled=true;$("filemsg").textContent="No file selected.";show("start");};
+$("download").onclick=()=>{const lines=[["source_row","medicine","quantity","batch_number","expiry_date","catalogue_match","validation_issues","simulation_status"],...resultRows.map(r=>[r.row,r.medicine,r.quantity,r.batch,r.expiry,r.match,r.issues.join("; "),r.simulationStatus])];const csv=lines.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="seju-import-simulation-result.csv";a.click();URL.revokeObjectURL(url);};
+})();
+</script>
+</body>
+</html>
