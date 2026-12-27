@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEJU Health | Supplier Discrepancy Demo</title>
+<style>
+:root{--ink:#17313b;--muted:#637780;--teal:#087b70;--line:#dce6e8;--paper:#f3f7f7;--white:#fff;--amber:#fff2d9;--amber-ink:#85520a;--red:#fff0ef;--red-ink:#9c342d;--green:#e8f5ee;--green-ink:#216443;--blue:#edf5fb}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Arial,sans-serif}.wrap{max-width:1100px;margin:22px auto;padding:0 14px}.top,.panel{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 3px 14px #15343b0a}h1{font-size:25px;color:var(--teal);margin:0 0 4px}h2{font-size:18px;margin:0 0 12px}h3{font-size:16px;margin:0 0 8px}.muted,small{color:var(--muted)}.pill{display:inline-block;border-radius:20px;padding:5px 10px;font-size:12px;font-weight:bold;background:var(--amber);color:var(--amber-ink)}.notice{margin-top:12px;padding:11px 12px;border-left:4px solid #c38a25;border-radius:7px;background:var(--amber);color:#68460d;font-size:13px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.field{flex:1;min-width:210px}label{display:block;font-weight:bold;margin:8px 0 5px}select,input,textarea,button{font:inherit;width:100%;border:1px solid #cbd8dc;border-radius:8px;padding:11px;background:#fff;color:var(--ink)}button{cursor:pointer;background:var(--teal);color:white;border:0;font-weight:bold}button.secondary{background:#536a73}button.warn{background:#9a6418}button.danger{background:#a33d36}button:disabled{opacity:.55;cursor:not-allowed}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{background:#f7fafb;border:1px solid var(--line);border-radius:10px;padding:12px}.metric strong{display:block;font-size:23px;color:var(--teal)}.metric span{font-size:12px;color:var(--muted)}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.component{border:1px solid var(--line);border-radius:11px;padding:14px;margin-top:10px}.component-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.tag{font-size:12px;border-radius:20px;padding:4px 8px;background:var(--blue);color:#28566c}.status{font-size:12px;font-weight:bold;border-radius:20px;padding:4px 8px;background:#edf2f4;color:#455d66}.status.pending{background:var(--amber);color:var(--amber-ink)}.status.approved,.status.partial{background:var(--green);color:var(--green-ink)}.status.declined{background:var(--red);color:var(--red-ink)}.status.info{background:var(--blue);color:#28566c}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.review{background:#f7fafb;border-radius:9px;padding:12px;margin-top:10px}.review button{margin-top:7px}.history{padding-left:20px;margin:8px 0}.history li{margin:7px 0;color:#415861}.empty{color:var(--muted);font-style:italic}.footer{font-size:12px;color:var(--muted);text-align:center;padding:8px 0 25px}.hidden{display:none!important}
+@media(max-width:720px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}.wrap{margin:10px auto}.top,.panel{padding:14px}}
+@media(max-width:420px){.grid{grid-template-columns:1fr 1fr}.actions{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top">
+  <h1>SEJU Health</h1>
+  <h2>Supplier Delivery Discrepancy</h2>
+  <p class="muted">A guided demonstration of how a pharmacy can identify delivery differences and track proposed resolutions.</p>
+  <span class="pill">DEMO MODE · SYNTHETIC DATA ONLY</span>
+  <div class="notice"><strong>SIMULATED — NOT A REAL SUPPLIER TRANSACTION.</strong> This standalone demonstration uses sample data in this browser session only. It does not connect to Supabase, change stock, issue a credit note, contact a supplier, or save a real approval.</div>
+</header>
+
+<section class="panel">
+  <div class="toolbar">
+    <div class="field">
+      <label for="scenario">Choose a demonstration scenario</label>
+      <select id="scenario">
+        <option value="both">Short delivery + rejected goods</option>
+        <option value="short">Short delivery only</option>
+        <option value="rejected">Rejected goods only</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="medicine">Sample medicine</label>
+      <input id="medicine" value="Paracetamol 500 mg tablets" readonly>
+    </div>
+    <div class="field">
+      <label for="supplier">Sample supplier</label>
+      <input id="supplier" value="SEJU DEMO WHOLESALER 001" readonly>
+    </div>
+    <div class="field">
+      <label for="reference">Sample delivery reference</label>
+      <input id="reference" value="DEMO-DEL-2026-001" readonly>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>1. Delivery inspection</h2>
+  <div class="grid" id="metrics"></div>
+  <p class="muted" id="inspectionNote"></p>
+</section>
+
+<section class="panel">
+  <h2>2. Discrepancy components</h2>
+  <p class="muted">SEJU keeps short-delivery and rejected-goods quantities separate so each can be reviewed and resolved independently.</p>
+  <div id="components"></div>
+</section>
+
+<section class="panel">
+  <h2>3. Demonstration activity history</h2>
+  <p class="muted">The activity below is temporary browser-session state. Refreshing this page resets the demonstration.</p>
+  <ol class="history" id="history"><li class="empty">Choose a scenario to begin.</li></ol>
+  <button class="secondary" id="reset">Reset this demonstration</button>
+</section>
+
+<div class="footer">SEJU Health Technologies · Healthcare, Connected · Build for Uganda first, with an African and international vision</div>
+</main>
+<script>
+(function(){
+"use strict";
+const scenarios={
+ both:{reported:100,received:90,accepted:80,rejected:10,unit:"packs",note:"The supplier reported 100 packs. The pharmacy physically received 90; 80 were accepted and 10 rejected. Both discrepancy types are shown independently."},
+ short:{reported:100,received:90,accepted:90,rejected:0,unit:"packs",note:"The supplier reported 100 packs, but only 90 arrived. All 90 received packs were accepted. This demonstrates a short-delivery-only case."},
+ rejected:{reported:100,received:100,accepted:90,rejected:10,unit:"packs",note:"All 100 reported packs arrived, but 10 were rejected during inspection. This demonstrates a rejected-goods-only case."}
+};
+const state={components:{},history:[]};
+const $=id=>document.getElementById(id);
+function addHistory(text){state.history.unshift({text,when:new Date().toLocaleTimeString()});renderHistory();}
+function componentDefinitions(s){
+ const short=Math.max(s.reported-s.received,0),rejected=Math.max(s.received-s.accepted,0);
+ return [
+  {key:"short",title:"Short delivery",qty:short,detail:"Supplier-reported quantity minus physically received quantity."},
+  {key:"rejected",title:"Rejected goods",qty:rejected,detail:"Physically received quantity minus accepted quantity."}
+ ].filter(x=>x.qty>0);
+}
+function render(){
+ const key=$("scenario").value,s=scenarios[key],defs=componentDefinitions(s);
+ $("metrics").innerHTML=[
+  ["100".replace("100",s.reported), "Supplier reported ("+s.unit+")"],
+  [s.received,"Physically received ("+s.unit+")"],
+  [s.accepted,"Accepted ("+s.unit+")"],
+  [s.rejected,"Rejected ("+s.unit+")"]
+ ].map(x=>'<div class="metric"><strong>'+x[0]+'</strong><span>'+x[1]+'</span></div>').join("");
+ $("inspectionNote").textContent=s.note+" Overdelivery, if any, is not treated as a short delivery or an automatic credit.";
+ const old=state.components;state.components={};
+ defs.forEach(d=>{state.components[d.key]=old[d.key]||{status:"Open",method:"replacement",reason:"",decision:"",approved:d.qty};});
+ $("components").innerHTML="";
+ if(!defs.length){$("components").innerHTML='<p class="empty">No discrepancy identified in this sample.</p>';return;}
+ defs.forEach(d=>{
+  const c=state.components[d.key],el=document.createElement("article");el.className="component";
+  const statusClass=c.status==="Approved"?"approved":c.status==="Partially approved"?"partial":c.status==="Declined"?"declined":c.status==="More information required"?"info":c.status==="Submitted for review"?"pending":"";
+  el.innerHTML='<div class="component-head"><h3>'+d.title+'</h3><span class="status '+statusClass+'">'+c.status+'</span></div>'+
+   '<p><strong>'+d.qty+' '+s.unit+'</strong> identified · '+d.detail+'</p>'+
+   '<label for="method-'+d.key+'">Proposed resolution</label><select id="method-'+d.key+'"><option value="replacement">Request replacement</option><option value="credit">Request supplier credit</option></select>'+
+   '<label for="reason-'+d.key+'">Pharmacy explanation</label><input id="reason-'+d.key+'" maxlength="180" placeholder="Example: 10 packs were not included in the delivery">'+
+   '<button id="submit-'+d.key+'">Submit simulated request</button>'+
+   '<div class="review '+(c.status==="Submitted for review"?"":"hidden")+'" id="review-'+d.key+'"><strong>Simulated independent reviewer</strong><p class="muted">Choose an illustrative review outcome. No real reviewer is contacted.</p>'+
+   '<div class="actions"><button data-decision="approved" data-key="'+d.key+'">Approve</button><button class="warn" data-decision="partial" data-key="'+d.key+'">Partially approve</button><button class="danger" data-decision="declined" data-key="'+d.key+'">Decline</button><button class="secondary" data-decision="info" data-key="'+d.key+'">Request more information</button></div></div>'+
+   (c.decision?'<p class="muted"><strong>Latest simulated decision:</strong> '+c.decision+(c.status==="Approved"||c.status==="Partially approved"?' — '+c.approved+' of '+c.requested+' packs approved':'')+'</p>':'');
+  $("components").appendChild(el);
+  $("method-"+d.key).value=c.method;
+  $("reason-"+d.key).value=c.reason;
+  $("submit-"+d.key).disabled=["Submitted for review","Approved","Partially approved","Declined"].includes(c.status);
+  $("submit-"+d.key).textContent=c.status==="More information required"?"Resubmit with more information":"Submit simulated request";
+  $("submit-"+d.key).addEventListener("click",()=>submitRequest(d.key,d.qty));
+ });
+ $("components").querySelectorAll("[data-decision]").forEach(b=>b.addEventListener("click",()=>decide(b.dataset.key,b.dataset.decision)));
+}
+function submitRequest(key,qty){
+ const c=state.components[key],method=$("method-"+key).value,reason=$("reason-"+key).value.trim();
+ if(reason.length<3){alert("Please enter a short explanation (at least 3 characters).");return;}
+ const isResubmission=c.status==="More information required";
+ c.method=method;c.reason=reason;c.status="Submitted for review";c.requested=qty;
+ addHistory((isResubmission?"Updated ":"")+(key==="short"?"Short-delivery":"Rejected-goods")+" request submitted for "+qty+" packs by the simulated pharmacy user ("+(method==="replacement"?"replacement":"supplier credit") +").");
+ render();
+}
+function decide(key,outcome){
+ const c=state.components[key];
+ if(!c||c.status!=="Submitted for review")return;
+ const labels={approved:"Approved in full",partial:"Partially approved",declined:"Declined",info:"More information required"};
+ c.status=outcome==="approved"?"Approved":outcome==="partial"?"Partially approved":outcome==="declined"?"Declined":"More information required";
+ c.decision=labels[outcome];c.approved=outcome==="approved"?c.requested:outcome==="partial"?Math.max(1,Math.floor(c.requested/2)):0;
+ addHistory("Simulated reviewer "+labels[outcome].toLowerCase()+" the "+(key==="short"?"short-delivery":"rejected-goods")+" request"+(outcome==="partial"?" for "+c.approved+" of "+c.requested+" packs":"")+".");
+ render();
+}
+function renderHistory(){
+ $("history").innerHTML=state.history.length?state.history.map(x=>"<li><strong>"+x.when+"</strong> — "+escapeHtml(x.text)+"</li>").join(""):'<li class="empty">No activity yet. Submit a simulated request to begin.</li>';
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+$("scenario").addEventListener("change",()=>{state.components={};state.history=[];render();renderHistory();addHistory("Loaded the "+$("scenario").selectedOptions[0].text.toLowerCase()+" sample scenario.");});
+$("reset").addEventListener("click",()=>{state.components={};state.history=[];render();renderHistory();addHistory("Demonstration reset. No database records were changed.");});
+render();addHistory("Loaded the short-delivery and rejected-goods sample scenario.");
+})();
+</script>
+</body>
+</html>
