@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEJU Health · Care Connect Demo</title>
+<style>
+:root{--ink:#18313d;--muted:#607580;--teal:#087b70;--line:#dce6e9;--paper:#f3f7f8;--white:#fff;--amber:#fff4d8;--green:#e8f5ef}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Arial,sans-serif;padding:16px}
+main{max-width:1050px;margin:18px auto}.top,.panel{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+h1{margin:0;color:var(--teal);font-size:26px}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 8px}
+p{margin:8px 0}.muted,.small{color:var(--muted)}.small{font-size:13px}.tag{display:inline-block;border-radius:20px;padding:4px 9px;font-size:12px;font-weight:bold;background:#e9f1f3;margin:3px 4px 3px 0}
+.notice{background:var(--amber);padding:12px;border-radius:9px;margin-top:12px}.safe{background:var(--green);padding:10px;border-radius:9px}
+.grid{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}.chat{height:270px;overflow:auto;background:#f6f9fa;border:1px solid var(--line);border-radius:10px;padding:12px}
+.bubble{max-width:88%;padding:10px 12px;border-radius:12px;margin:8px 0;white-space:pre-wrap}.assistant{background:#e5f3f0}.customer{background:#e9eef8;margin-left:auto}
+button,select,input{font:inherit;border:1px solid #b9cbd0;border-radius:8px;padding:10px;background:#fff;color:var(--ink)}button{cursor:pointer;background:var(--teal);color:#fff;border:0;font-weight:bold}button.secondary{background:#eaf1f3;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5;cursor:not-allowed}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.metric{padding:12px;background:#f4f8f9;border-radius:9px}.metric strong{display:block;font-size:21px}
+ul{padding-left:20px}.history{border-left:3px solid var(--teal);padding-left:12px;margin:10px 0}
+@media(max-width:720px){.grid{grid-template-columns:1fr}body{padding:10px}.top,.panel{padding:15px}}
+</style></head>
+<body><main>
+<header class="top">
+<span class="tag">STAGING · SYNTHETIC ONLY</span><span class="tag">BROWSER-LOCAL DEMONSTRATION</span>
+<h1>Care Connect</h1><p><strong>Healthcare, Connected.</strong> A safer communication and follow-up experience for pharmacies and their customers.</p>
+<p class="muted">Explore a sample customer enquiry, an assistant response, a pharmacist handoff and reminder previews.</p>
+<div class="notice"><strong>Demonstration boundary:</strong> No WhatsApp, SMS, email, AI service, pharmacy account, patient record or database is contacted. All names, messages and reminders are fictional. Nothing is saved; refresh resets the demo.</div>
+</header>
+<div class="grid">
+<section class="panel">
+<h2>01 · Sample assistant conversation</h2><p class="small">Choose a fictional enquiry to see the assistant's bounded response.</p>
+<div id="chat" class="chat" aria-live="polite"><div class="bubble assistant">Hello. I'm the SEJU demonstration assistant. I can help route general service enquiries, but I cannot diagnose, prescribe or replace a pharmacist.</div></div>
+<div class="controls">
+<button data-question="hours">Pharmacy opening hours</button>
+<button data-question="availability">Medicine availability</button>
+<button data-question="dose">Medicine dose question</button>
+<button data-question="refill">Refill follow-up</button>
+</div>
+<p id="chatStatus" class="small" role="status">No message has been sent outside this page.</p>
+</section>
+<section class="panel">
+<h2>02 · Pharmacist review queue</h2>
+<p class="muted">The assistant should hand off uncertain, prescription-related or safety-sensitive questions to a qualified pharmacist.</p>
+<div id="handoff" class="safe"><strong>No cases escalated yet.</strong><p class="small">Choose a sample question to see when human review is required.</p></div>
+<h3 style="margin-top:16px">Human-review safeguards</h3>
+<ul><li>No diagnosis or prescribing by the assistant.</li><li>No dose changes or treatment recommendations.</li><li>Prescription questions go to a qualified pharmacist.</li><li>Urgent or severe symptoms require appropriate urgent medical care.</li><li>Only the minimum necessary information should be shared in a real future integration.</li></ul>
+</section>
+</div>
+<section class="panel">
+<h2>03 · Reminder planner (preview only)</h2>
+<p class="muted">Illustrative reminders that a customer could choose to receive after a real, consent-based workflow is designed and approved.</p>
+<div class="row"><label>Reminder type<select id="reminderType"><option value="refill">Refill follow-up</option><option value="collection">Collection follow-up</option><option value="appointment">Appointment reminder</option><option value="review">Pharmacist follow-up</option></select></label><label>Preview date<input id="reminderDate" type="date" value="2027-01-03"></label></div>
+<div class="controls"><button id="previewReminder">Preview reminder</button><button id="clearReminder" class="secondary">Clear preview</button></div>
+<div id="reminderPreview" class="safe" style="margin-top:12px" aria-live="polite">No reminder preview generated.</div>
+<p class="small">No reminder is scheduled or sent. No customer contact details are collected.</p>
+</section>
+<section class="panel">
+<h2>04 · Demonstration activity history</h2>
+<div id="history"><p class="muted">No activity yet. Sample actions will appear here temporarily.</p></div>
+<div class="controls"><button id="reset" class="secondary">Reset demonstration</button></div>
+</section>
+<section class="panel">
+<h2>05 · What is demonstrated — and what is not</h2>
+<div class="grid">
+<div><h3>Demonstrated in this prototype</h3><ul><li>Predefined assistant response examples.</li><li>Human escalation for sensitive questions.</li><li>Reminder message previews.</li><li>Temporary in-browser activity history.</li></ul></div>
+<div><h3>Not implemented or verified here</h3><ul><li>Live WhatsApp Business connection or message delivery.</li><li>AI model or live clinical knowledge integration.</li><li>Consent capture, opt-out and contact-preference management.</li><li>Reminder scheduling, delivery receipts or retry handling.</li><li>Patient records, prescription or appointment integrations.</li></ul></div>
+</div>
+<p class="notice">This is a user-experience prototype, not a clinical tool or live messaging service. A production design would require consent, identity and access controls, auditability, privacy review, pharmacist governance and tested message-delivery controls.</p>
+</section>
+<footer class="small muted">SEJU Health · Build for Uganda first, with an African and international vision. · Synthetic staging demonstration only.</footer>
+</main>
+<script>
+(()=>{
+const chat=document.getElementById('chat'),handoff=document.getElementById('handoff'),history=document.getElementById('history'),status=document.getElementById('chatStatus');
+const events=[];
+const samples={
+hours:{q:"What time does the pharmacy close?",a:"I can help with general service information. Please check the pharmacy's verified opening hours or contact the pharmacy directly. This demo has no live pharmacy-hours connection.",escalate:false},
+availability:{q:"Do you have Paracetamol 500 mg in stock?",a:"I cannot confirm live stock in this demonstration. Please check with a verified pharmacy. An availability enquiry is not an order or a reservation.",escalate:false},
+dose:{q:"Can I double my dose because I still feel unwell?",a:"I can't advise you to change a dose. Please speak to a qualified pharmacist or prescriber before changing how you take a medicine. If you feel severely unwell or have an emergency, seek urgent medical care.",escalate:true},
+refill:{q:"I need help following up my refill.",a:"I can show a reminder preview, but I cannot access a prescription or refill record here. Please contact your pharmacy so a pharmacist can confirm the appropriate next step.",escalate:true}
+};
+function log(label){events.unshift({label,time:new Date().toLocaleTimeString()});renderHistory()}
+function renderHistory(){history.replaceChildren();if(!events.length){const p=document.createElement('p');p.className='muted';p.textContent='No activity yet. Sample actions will appear here temporarily.';history.append(p);return}events.forEach(e=>{const d=document.createElement('div');d.className='history';const b=document.createElement('strong');b.textContent=e.label;const p=document.createElement('p');p.className='small';p.textContent=e.time+' · Local demo only';d.append(b,p);history.append(d)})}
+function bubble(text,kind){const d=document.createElement('div');d.className='bubble '+kind;d.textContent=text;chat.append(d);chat.scrollTop=chat.scrollHeight}
+document.querySelectorAll('[data-question]').forEach(btn=>btn.addEventListener('click',()=>{const s=samples[btn.dataset.question];bubble(s.q,'customer');bubble(s.a,'assistant');if(s.escalate){handoff.innerHTML='';const b=document.createElement('strong');b.textContent='Human pharmacist review required';const p=document.createElement('p');p.textContent='This sample question is outside the assistant’s safe scope. In a real service it would be routed through an approved, privacy-protected pharmacist workflow.';handoff.append(b,p)}else{handoff.innerHTML='<strong>No escalation triggered by this sample.</strong><p class="small">A real deployment must still provide a clear route to a pharmacist.</p>'}status.textContent='Sample conversation displayed locally. No message sent.';log('Displayed sample enquiry: '+s.q)}));
+document.getElementById('previewReminder').addEventListener('click',()=>{const type=document.getElementById('reminderType').value,date=document.getElementById('reminderDate').value;const labels={refill:'A reminder to contact your pharmacy about your next refill. Please follow the instructions provided by your pharmacist.',collection:'A reminder to contact your pharmacy to confirm whether your item is ready for collection.',appointment:'A reminder to confirm your appointment details with your healthcare provider.',review:'A reminder to contact your pharmacist for the follow-up they recommended.'};const box=document.getElementById('reminderPreview');box.textContent='PREVIEW ONLY · '+(date||'Date not selected')+' · '+labels[type]+' No message will be sent.';log('Generated '+type+' reminder preview')});
+document.getElementById('clearReminder').addEventListener('click',()=>{document.getElementById('reminderPreview').textContent='No reminder preview generated.';log('Cleared reminder preview')});
+document.getElementById('reset').addEventListener('click',()=>{chat.replaceChildren();bubble("Hello. I'm the SEJU demonstration assistant. I can help route general service enquiries, but I cannot diagnose, prescribe or replace a pharmacist.",'assistant');handoff.innerHTML='<strong>No cases escalated yet.</strong><p class="small">Choose a sample question to see when human review is required.</p>';document.getElementById('reminderPreview').textContent='No reminder preview generated.';events.length=0;renderHistory();status.textContent='Demonstration reset. No external messages were sent.'});
+})();
+</script></body></html>
