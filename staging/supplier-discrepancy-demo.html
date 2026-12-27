@@ -6,7 +6,7 @@
 <title>SEJU Health | Supplier Discrepancy Demo</title>
 <style>
 :root{--ink:#17313b;--muted:#637780;--teal:#087b70;--line:#dce6e8;--paper:#f3f7f7;--white:#fff;--amber:#fff2d9;--amber-ink:#85520a;--red:#fff0ef;--red-ink:#9c342d;--green:#e8f5ee;--green-ink:#216443;--blue:#edf5fb}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Arial,sans-serif}.wrap{max-width:1100px;margin:22px auto;padding:0 14px}.top,.panel{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 3px 14px #15343b0a}h1{font-size:25px;color:var(--teal);margin:0 0 4px}h2{font-size:18px;margin:0 0 12px}h3{font-size:16px;margin:0 0 8px}.muted,small{color:var(--muted)}.pill{display:inline-block;border-radius:20px;padding:5px 10px;font-size:12px;font-weight:bold;background:var(--amber);color:var(--amber-ink)}.notice{margin-top:12px;padding:11px 12px;border-left:4px solid #c38a25;border-radius:7px;background:var(--amber);color:#68460d;font-size:13px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.field{flex:1;min-width:210px}label{display:block;font-weight:bold;margin:8px 0 5px}select,input,textarea,button{font:inherit;width:100%;border:1px solid #cbd8dc;border-radius:8px;padding:11px;background:#fff;color:var(--ink)}button{cursor:pointer;background:var(--teal);color:white;border:0;font-weight:bold}button.secondary{background:#536a73}button.warn{background:#9a6418}button.danger{background:#a33d36}button:disabled{opacity:.55;cursor:not-allowed}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{background:#f7fafb;border:1px solid var(--line);border-radius:10px;padding:12px}.metric strong{display:block;font-size:23px;color:var(--teal)}.metric span{font-size:12px;color:var(--muted)}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.component{border:1px solid var(--line);border-radius:11px;padding:14px;margin-top:10px}.component-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.tag{font-size:12px;border-radius:20px;padding:4px 8px;background:var(--blue);color:#28566c}.status{font-size:12px;font-weight:bold;border-radius:20px;padding:4px 8px;background:#edf2f4;color:#455d66}.status.pending{background:var(--amber);color:var(--amber-ink)}.status.approved{background:var(--green);color:var(--green-ink)}.status.declined{background:var(--red);color:var(--red-ink)}.status.info{background:var(--blue);color:#28566c}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.review{background:#f7fafb;border-radius:9px;padding:12px;margin-top:10px}.review button{margin-top:7px}.history{padding-left:20px;margin:8px 0}.history li{margin:7px 0;color:#415861}.empty{color:var(--muted);font-style:italic}.footer{font-size:12px;color:var(--muted);text-align:center;padding:8px 0 25px}.hidden{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Arial,sans-serif}.wrap{max-width:1100px;margin:22px auto;padding:0 14px}.top,.panel{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 3px 14px #15343b0a}h1{font-size:25px;color:var(--teal);margin:0 0 4px}h2{font-size:18px;margin:0 0 12px}h3{font-size:16px;margin:0 0 8px}.muted,small{color:var(--muted)}.pill{display:inline-block;border-radius:20px;padding:5px 10px;font-size:12px;font-weight:bold;background:var(--amber);color:var(--amber-ink)}.notice{margin-top:12px;padding:11px 12px;border-left:4px solid #c38a25;border-radius:7px;background:var(--amber);color:#68460d;font-size:13px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.field{flex:1;min-width:210px}label{display:block;font-weight:bold;margin:8px 0 5px}select,input,textarea,button{font:inherit;width:100%;border:1px solid #cbd8dc;border-radius:8px;padding:11px;background:#fff;color:var(--ink)}button{cursor:pointer;background:var(--teal);color:white;border:0;font-weight:bold}button.secondary{background:#536a73}button.warn{background:#9a6418}button.danger{background:#a33d36}button:disabled{opacity:.55;cursor:not-allowed}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{background:#f7fafb;border:1px solid var(--line);border-radius:10px;padding:12px}.metric strong{display:block;font-size:23px;color:var(--teal)}.metric span{font-size:12px;color:var(--muted)}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.component{border:1px solid var(--line);border-radius:11px;padding:14px;margin-top:10px}.component-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.tag{font-size:12px;border-radius:20px;padding:4px 8px;background:var(--blue);color:#28566c}.status{font-size:12px;font-weight:bold;border-radius:20px;padding:4px 8px;background:#edf2f4;color:#455d66}.status.pending{background:var(--amber);color:var(--amber-ink)}.status.approved,.status.partial{background:var(--green);color:var(--green-ink)}.status.declined{background:var(--red);color:var(--red-ink)}.status.info{background:var(--blue);color:#28566c}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.review{background:#f7fafb;border-radius:9px;padding:12px;margin-top:10px}.review button{margin-top:7px}.history{padding-left:20px;margin:8px 0}.history li{margin:7px 0;color:#415861}.empty{color:var(--muted);font-style:italic}.footer{font-size:12px;color:var(--muted);text-align:center;padding:8px 0 25px}.hidden{display:none!important}
 @media(max-width:720px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}.wrap{margin:10px auto}.top,.panel{padding:14px}}
 @media(max-width:420px){.grid{grid-template-columns:1fr 1fr}.actions{grid-template-columns:1fr}}
 </style>
@@ -77,7 +77,6 @@ const scenarios={
 };
 const state={components:{},history:[]};
 const $=id=>document.getElementById(id);
-const money=n=>"UGX "+Number(n).toLocaleString("en-UG");
 function addHistory(text){state.history.unshift({text,when:new Date().toLocaleTimeString()});renderHistory();}
 function componentDefinitions(s){
  const short=Math.max(s.reported-s.received,0),rejected=Math.max(s.received-s.accepted,0);
@@ -101,7 +100,7 @@ function render(){
  if(!defs.length){$("components").innerHTML='<p class="empty">No discrepancy identified in this sample.</p>';return;}
  defs.forEach(d=>{
   const c=state.components[d.key],el=document.createElement("article");el.className="component";
-  const statusClass=c.status==="Approved"?"approved":c.status==="Declined"?"declined":c.status==="More information required"?"info":c.status==="Submitted for review"?"pending":"";
+  const statusClass=c.status==="Approved"?"approved":c.status==="Partially approved"?"partial":c.status==="Declined"?"declined":c.status==="More information required"?"info":c.status==="Submitted for review"?"pending":"";
   el.innerHTML='<div class="component-head"><h3>'+d.title+'</h3><span class="status '+statusClass+'">'+c.status+'</span></div>'+
    '<p><strong>'+d.qty+' '+s.unit+'</strong> identified · '+d.detail+'</p>'+
    '<label for="method-'+d.key+'">Proposed resolution</label><select id="method-'+d.key+'"><option value="replacement">Request replacement</option><option value="credit">Request supplier credit</option></select>'+
@@ -109,11 +108,12 @@ function render(){
    '<button id="submit-'+d.key+'">Submit simulated request</button>'+
    '<div class="review '+(c.status==="Submitted for review"?"":"hidden")+'" id="review-'+d.key+'"><strong>Simulated independent reviewer</strong><p class="muted">Choose an illustrative review outcome. No real reviewer is contacted.</p>'+
    '<div class="actions"><button data-decision="approved" data-key="'+d.key+'">Approve</button><button class="warn" data-decision="partial" data-key="'+d.key+'">Partially approve</button><button class="danger" data-decision="declined" data-key="'+d.key+'">Decline</button><button class="secondary" data-decision="info" data-key="'+d.key+'">Request more information</button></div></div>'+
-   (c.decision?'<p class="muted"><strong>Latest simulated decision:</strong> '+c.decision+'</p>':'');
+   (c.decision?'<p class="muted"><strong>Latest simulated decision:</strong> '+c.decision+(c.status==="Approved"||c.status==="Partially approved"?' — '+c.approved+' of '+c.requested+' packs approved':'')+'</p>':'');
   $("components").appendChild(el);
   $("method-"+d.key).value=c.method;
   $("reason-"+d.key).value=c.reason;
-  $("submit-"+d.key).disabled=["Submitted for review","Approved","Declined","More information required"].includes(c.status);
+  $("submit-"+d.key).disabled=["Submitted for review","Approved","Partially approved","Declined"].includes(c.status);
+  $("submit-"+d.key).textContent=c.status==="More information required"?"Resubmit with more information":"Submit simulated request";
   $("submit-"+d.key).addEventListener("click",()=>submitRequest(d.key,d.qty));
  });
  $("components").querySelectorAll("[data-decision]").forEach(b=>b.addEventListener("click",()=>decide(b.dataset.key,b.dataset.decision)));
@@ -121,8 +121,9 @@ function render(){
 function submitRequest(key,qty){
  const c=state.components[key],method=$("method-"+key).value,reason=$("reason-"+key).value.trim();
  if(reason.length<3){alert("Please enter a short explanation (at least 3 characters).");return;}
+ const isResubmission=c.status==="More information required";
  c.method=method;c.reason=reason;c.status="Submitted for review";c.requested=qty;
- addHistory((key==="short"?"Short-delivery":"Rejected-goods")+" request submitted for "+qty+" packs by the simulated pharmacy user ("+(method==="replacement"?"replacement":"supplier credit") +").");
+ addHistory((isResubmission?"Updated ":"")+(key==="short"?"Short-delivery":"Rejected-goods")+" request submitted for "+qty+" packs by the simulated pharmacy user ("+(method==="replacement"?"replacement":"supplier credit") +").");
  render();
 }
 function decide(key,outcome){
