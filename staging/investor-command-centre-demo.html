@@ -33,6 +33,92 @@
 <div class="panel"><h3>04 · Show the supplier and customer vision</h3><p>Open the existing Supplier staging area, then show the deployed Supplier Delivery Discrepancy synthetic demo. It demonstrates separate short-delivery and rejected-goods components; it does not change supplier records, stock or credits. Explain the customer, care and fulfilment roadmap as partial or planned—not a fully integrated live service.</p><div class="links"><a href="./suppliers.html">Supplier staging</a><a href="./supplier-discrepancy-demo.html">Open Supplier Delivery Discrepancy demo</a></div></div>
 <div class="panel"><h3>05 · Close with the eight-pillar roadmap</h3><p>Return to the roadmap above. Separate verified staging areas, partial capabilities, synthetic prototypes and planned work when answering investor questions.</p></div>
 </div></section>
+
+<section class="section" id="connectedWalkthrough">
+<h2>Connected journey · synthetic handoff simulator</h2>
+<p class="sub">A guided, browser-only illustration of how the modules could work together. It does not read or write module records, call Supabase, or change the existing Shortage Intelligence scenario.</p>
+<div class="panel">
+  <span class="status simulated">SIMULATED · LOCAL TO THIS PAGE</span>
+  <h3 id="walkTitle">Ready to begin: import → inventory → sales → shortage signal → supplier follow-up</h3>
+  <p id="walkDescription" aria-live="polite">Select “Run next handoff” to walk through the sample pharmacy journey. Every figure is illustrative and is not transferred to another SEJU module.</p>
+  <div class="metrics" id="walkMetrics">
+    <div class="metric"><strong>5</strong><span>Illustrative stages</span></div>
+    <div class="metric"><strong>0</strong><span>Database writes</span></div>
+    <div class="metric"><strong>0</strong><span>Live module connections</span></div>
+    <div class="metric"><strong>100%</strong><span>Browser-only demonstration</span></div>
+  </div>
+  <div class="bar" aria-label="Walkthrough progress"><i id="walkProgress" style="width:0%"></i></div>
+  <p id="walkEvidence" class="sub">Stage 0 of 5 · No handoff has been simulated yet.</p>
+  <div class="links"><a href="./inventory-import-demo.html">Open Import Assistant separately</a><a href="./daily-sales-demo.html">Open Daily Sales separately</a><a href="./shortage-intelligence.html">Open Shortage Intelligence separately</a><a href="./supplier-discrepancy-demo.html">Open discrepancy demo separately</a></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+    <button id="walkNext" type="button" style="border:0;border-radius:8px;padding:10px 14px;background:#087d73;color:#fff;font-weight:700;cursor:pointer">Run next handoff</button>
+    <button id="walkReset" type="button" style="border:1px solid #dce6e8;border-radius:8px;padding:10px 14px;background:#fff;color:#17313b;font-weight:700;cursor:pointer">Reset walkthrough</button>
+  </div>
+</div>
+<div class="notice">IMPORTANT: This is a connected STORYBOARD, not connected software. The import, sales, shortage and supplier figures are separate synthetic examples. No values are passed to the linked pages or to a database.</div>
+</section>
+<script>
+(() => {
+  "use strict";
+  const stages = [
+    {
+      title: "01 · Import existing pharmacy records",
+      description: "Illustrative CSV review: 4 rows examined; 3 catalogue matches accepted for simulation; 1 unmatched cough syrup flagged for human review. No catalogue item is created and no stock is posted.",
+      evidence: "Sample rows: Paracetamol 120 · Amoxicillin 60 · ORS 40 · Unknown cough syrup 25 (flagged)."
+    },
+    {
+      title: "02 · Preview the inventory starting point",
+      description: "The three matched quantities become the proposed opening-stock picture in this storyboard only. The unmatched item stays outside the preview until a human confirms a catalogue match.",
+      evidence: "Illustrative opening quantities: Paracetamol 120 · Amoxicillin 60 · ORS 40. Cetirizine 55 is a separate pre-existing sample item from the Daily Sales prototype."
+    },
+    {
+      title: "03 · Record daily sales and preview balances",
+      description: "The separate Daily Sales prototype's four sample transactions total UGX 6,700 across 8 units. Applying its arithmetic to its own sample opening balances gives the following preview—not a real stock deduction.",
+      evidence: "Paracetamol 120 → 118 · ORS 40 → 37 · Cetirizine 55 → 54 · Amoxicillin 60 → 58."
+    },
+    {
+      title: "04 · Illustrate a possible shortage signal",
+      description: "For illustration only, use the Paracetamol sales-preview balance of 118 with an assumed incoming quantity of 30 and assumed demand of 150: 118 + 30 − 150 = −2. This is a hypothetical signal, not a recalculation of the existing Shortage Intelligence scenario.",
+      evidence: "The separately tested Shortage Intelligence page remains its own 2-pharmacy, 8-medicine, 7-day synthetic scenario with 9 projected shortage rows."
+    },
+    {
+      title: "05 · Show supplier follow-up",
+      description: "The separate Supplier Delivery Discrepancy prototype demonstrates a supplier report of 100 packs, 90 physically received, 80 accepted, 10 rejected and 10 short delivered. It does not receive an order from the preceding stages.",
+      evidence: "The two discrepancy components remain separate. No supplier, purchase order, stock, credit or payment record is changed."
+    }
+  ];
+  let current = 0;
+  const title = document.getElementById("walkTitle");
+  const description = document.getElementById("walkDescription");
+  const evidence = document.getElementById("walkEvidence");
+  const progress = document.getElementById("walkProgress");
+  const next = document.getElementById("walkNext");
+  const reset = document.getElementById("walkReset");
+  if (!title || !description || !evidence || !progress || !next || !reset) return;
+  function render() {
+    if (current === 0) {
+      title.textContent = "Ready to begin: import → inventory → sales → shortage signal → supplier follow-up";
+      description.textContent = "Select “Run next handoff” to walk through the sample pharmacy journey. Every figure is illustrative and is not transferred to another SEJU module.";
+      evidence.textContent = "Stage 0 of 5 · No handoff has been simulated yet.";
+    } else {
+      const stage = stages[current - 1];
+      title.textContent = stage.title;
+      description.textContent = stage.description;
+      evidence.textContent = "Stage " + current + " of 5 · " + stage.evidence;
+    }
+    progress.style.width = (current / stages.length * 100) + "%";
+    next.textContent = current === stages.length ? "Walkthrough complete" : "Run next handoff";
+    next.disabled = current === stages.length;
+    next.style.opacity = next.disabled ? ".55" : "1";
+  }
+  next.addEventListener("click", () => {
+    if (current < stages.length) { current += 1; render(); }
+  });
+  reset.addEventListener("click", () => { current = 0; render(); });
+  render();
+})();
+</script>
+
 <section class="panels"><div class="panel"><h3>What this demo does not do</h3><ul><li>No real patient or prescription data.</li><li>No real ordering, inventory posting, payment or delivery.</li><li>No production database writes.</li><li>No claims that simulated functions are live.</li></ul></div><div class="panel"><h3>Next integration milestones</h3><ul><li>Android testing completed: Import Assistant simulation and Daily Sales POS.</li><li>Daily Sales CSV export tested successfully.</li><li>Supplier Delivery Discrepancy synthetic prototype merged and deployed; broader supplier resolution workflows remain future implementation work.</li><li>Verify the WhatsApp AI assistant demo before presenting it as working.</li><li>Build a unified view from verified module data.</li></ul></div></section>
 <footer class="footer">SEJU Health Technologies · SEJU Health · Healthcare, Connected · Synthetic staging demonstration</footer>
 </main></body></html>
