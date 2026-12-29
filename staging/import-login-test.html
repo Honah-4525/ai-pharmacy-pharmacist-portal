@@ -1,1 +1,132 @@
-
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEJU Health | Import Test</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:Arial,sans-serif;color:#18313b;background:#f2f6f7}
+body{margin:0;padding:20px}
+main{max-width:520px;margin:24px auto;background:white;padding:22px;border-radius:14px;box-shadow:0 4px 18px #17323b12}
+h1{color:#087e70;margin-bottom:6px}
+p{line-height:1.5}
+label{display:block;font-weight:700;margin:16px 0 6px}
+input,select{box-sizing:border-box;width:100%;padding:12px;border:1px solid #bdcbd0;border-radius:8px;font-size:16px}
+button{width:100%;padding:13px;margin-top:14px;border:0;border-radius:8px;background:#087e70;color:white;font-size:16px;font-weight:700}
+button.alt{background:#526675}
+button:disabled{opacity:.55}
+small{color:#526675}
+#result{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3f4;padding:13px;border-radius:8px;margin-top:18px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>SEJU Health</h1>
+<h2>Inventory Import Test</h2>
+<p><small>Staging test only. This page checks sign-in and draft-batch creation. It does not upload CSV files or change stock.</small></p>
+<section id="setup">
+<label for="project">Supabase Project URL</label>
+<input id="project" type="url" placeholder="https://your-project.supabase.co" autocomplete="url">
+<label for="key">Supabase Publishable Key</label>
+<input id="key" type="password" placeholder="sb_publishable_...">
+<button id="connect">Connect</button>
+</section>
+<section id="login" class="hidden">
+<label for="email">Pharmacy account email</label>
+<input id="email" type="email" autocomplete="username" value="genhomemart@gmail.com">
+<label for="password">Password</label>
+<input id="password" type="password" autocomplete="current-password">
+<button id="signIn">Sign in</button>
+</section>
+<section id="membership" class="hidden">
+<p id="who"></p>
+<label for="pharmacy">Your pharmacy membership</label>
+<select id="pharmacy"><option value="">Choose a pharmacy</option></select>
+<button id="test">Create test draft batch</button>
+<button id="signOut" class="alt">Sign out</button>
+</section>
+<div id="result" role="status">Enter your Supabase project details to begin.</div>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ let supabaseClient = null;
+ let memberships = [];
+ const show = message => { $("result").textContent = message; };
+ const reveal = id => $(id).classList.remove("hidden");
+ const hide = id => $(id).classList.add("hidden");
+ $("connect").onclick = () => {
+  try {
+   const url = $("project").value.trim().replace(/\/+$/,"");
+   const key = $("key").value.trim();
+   if (!/^https:\/\/[^/]+$/.test(url) || !key) throw new Error("Enter a valid project URL and publishable key.");
+   if (!window.supabase?.createClient) throw new Error("Supabase library did not load. Check your internet connection.");
+   supabaseClient = window.supabase.createClient(url,key);
+   hide("setup"); reveal("login");
+   show("Connected. Sign in with the pharmacy account.");
+  } catch(e) { show("SETUP ERROR\n"+e.message); }
+ };
+ $("signIn").onclick = async () => {
+  $("signIn").disabled = true;
+  try {
+   const {data,error} = await supabaseClient.auth.signInWithPassword({
+    email:$("email").value.trim(),password:$("password").value
+   });
+   if(error) throw error;
+   $("password").value = "";
+   $("who").textContent = "Signed in as "+data.user.email;
+   show("Signed in. Checking your pharmacy memberships...");
+   const {data:rows,error:membershipError} = await supabaseClient
+    .from("pharmacy_staff").select("pharmacy_id,role").eq("id",data.user.id);
+   if(membershipError) throw membershipError;
+   memberships = rows || [];
+   const select = $("pharmacy");
+   select.innerHTML = '<option value="">Choose a pharmacy</option>';
+   memberships.forEach(row => {
+    const option = document.createElement("option");
+    option.value = row.pharmacy_id;
+    option.textContent = row.role+" — "+row.pharmacy_id;
+    select.appendChild(option);
+   });
+   hide("login"); reveal("membership");
+   if(!memberships.length) show("Sign-in succeeded, but this account has no visible pharmacy membership. No batch was created.");
+   else show("Memberships loaded. Select the correct pharmacy and run the test.");
+  } catch(e) { show("SIGN-IN / MEMBERSHIP ERROR\n"+e.message); }
+  finally { $("signIn").disabled = false; }
+ };
+ $("test").onclick = async () => {
+  $("test").disabled = true;
+  try {
+   const pharmacyId = $("pharmacy").value;
+   if(!pharmacyId) throw new Error("Select a pharmacy first.");
+   const selected = memberships.find(x => x.pharmacy_id === pharmacyId);
+   if(!selected || !["owner","pharmacist"].includes(selected.role))
+    throw new Error("This test requires an owner or pharmacist membership. No batch was created.");
+   show("Calling SEJU import function...");
+   const {data,error} = await supabaseClient.functions.invoke("seju-inventory-import",{
+    method:"POST",body:{pharmacy_id:pharmacyId}
+   });
+   if(error) {
+    let details = error.message;
+    try {
+     const response = error.context;
+     if(response && typeof response.json === "function") details += "\n"+JSON.stringify(await response.json());
+    } catch(_) {}
+    throw new Error(details);
+   }
+   show("FUNCTION RESPONSE\n"+JSON.stringify(data,null,2));
+  } catch(e) { show("TEST RESULT\n"+e.message); }
+  finally { $("test").disabled = false; }
+ };
+ $("signOut").onclick = async () => {
+  await supabaseClient.auth.signOut();
+  memberships = [];
+  hide("membership"); reveal("login");
+  show("Signed out.");
+ };
+})();
+</script>
+</body>
+</html>
