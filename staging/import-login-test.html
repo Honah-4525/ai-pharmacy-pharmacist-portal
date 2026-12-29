@@ -19,13 +19,14 @@ button:disabled{opacity:.55}
 small{color:#526675}
 #result{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3f4;padding:13px;border-radius:8px;margin-top:18px}
 .hidden{display:none}
+.note{background:#fff8e8;padding:10px;border-radius:8px}
 </style>
 </head>
 <body>
 <main>
 <h1>SEJU Health</h1>
 <h2>Inventory Import Test</h2>
-<p><small>Staging test only. This page checks sign-in and draft-batch creation. It does not upload CSV files or change stock.</small></p>
+<p><small>Staging test only. CSV upload stores a private source file and metadata. It does not validate medicines, approve imports, or change stock.</small></p>
 <section id="setup">
 <label for="project">Supabase Project URL</label>
 <input id="project" type="url" placeholder="https://your-project.supabase.co" autocomplete="url">
@@ -44,8 +45,18 @@ small{color:#526675}
 <p id="who"></p>
 <label for="pharmacy">Your pharmacy membership</label>
 <select id="pharmacy"><option value="">Choose a pharmacy</option></select>
-<button id="test">Create test draft batch</button>
-<button id="signOut" class="alt">Sign out</button>
+<details>
+<summary>Create a new test draft (optional)</summary>
+<p class="note"><small>Each successful tap creates another database record. Do not use this for the existing test batch.</small></p>
+<button id="test" type="button">Create new test draft batch</button>
+</details>
+<label for="batchId">Existing draft batch ID</label>
+<input id="batchId" type="text" value="b4683667-f75c-41bf-9ca0-5d86a48cc0f6" autocomplete="off">
+<label for="csvFile">Choose CSV file</label>
+<input id="csvFile" type="file" accept=".csv,text/csv">
+<p><small>Maximum 10 MB and 500 data rows. The server checks the file. Only one source file can be attached to a draft.</small></p>
+<button id="upload" type="button">Upload CSV to private staging</button>
+<button id="signOut" class="alt" type="button">Sign out</button>
 </section>
 <div id="result" role="status">Enter your Supabase project details to begin.</div>
 </main>
@@ -57,6 +68,7 @@ small{color:#526675}
  const show = message => { $("result").textContent = message; };
  const reveal = id => $(id).classList.remove("hidden");
  const hide = id => $(id).classList.add("hidden");
+
  $("connect").onclick = () => {
   try {
    const url = $("project").value.trim().replace(/\/+$/,"");
@@ -68,6 +80,7 @@ small{color:#526675}
    show("Connected. Sign in with the pharmacy account.");
   } catch(e) { show("SETUP ERROR\n"+e.message); }
  };
+
  $("signIn").onclick = async () => {
   $("signIn").disabled = true;
   try {
@@ -91,11 +104,12 @@ small{color:#526675}
     select.appendChild(option);
    });
    hide("login"); reveal("membership");
-   if(!memberships.length) show("Sign-in succeeded, but this account has no visible pharmacy membership. No batch was created.");
-   else show("Memberships loaded. Select the correct pharmacy and run the test.");
+   if(!memberships.length) show("Sign-in succeeded, but this account has no visible pharmacy membership.");
+   else show("Memberships loaded. Select the pharmacy that owns the draft batch.");
   } catch(e) { show("SIGN-IN / MEMBERSHIP ERROR\n"+e.message); }
   finally { $("signIn").disabled = false; }
  };
+
  $("test").onclick = async () => {
   $("test").disabled = true;
   try {
@@ -103,10 +117,40 @@ small{color:#526675}
    if(!pharmacyId) throw new Error("Select a pharmacy first.");
    const selected = memberships.find(x => x.pharmacy_id === pharmacyId);
    if(!selected || !["owner","pharmacist"].includes(selected.role))
-    throw new Error("This test requires an owner or pharmacist membership. No batch was created.");
-   show("Calling SEJU import function...");
+    throw new Error("This test requires an owner or pharmacist membership.");
+   show("Creating a new draft batch...");
    const {data,error} = await supabaseClient.functions.invoke("seju-inventory-import",{
     method:"POST",body:{pharmacy_id:pharmacyId}
+   });
+   if(error) throw error;
+   if(!data?.ok || !data?.batch?.id) throw new Error(JSON.stringify(data));
+   $("batchId").value = data.batch.id;
+   show("NEW DRAFT CREATED\n"+JSON.stringify(data,null,2)+"\nThe new batch ID has been placed in the upload field.");
+  } catch(e) { show("DRAFT RESULT\n"+e.message); }
+  finally { $("test").disabled = false; }
+ };
+
+ $("upload").onclick = async () => {
+  $("upload").disabled = true;
+  try {
+   const pharmacyId = $("pharmacy").value;
+   const selected = memberships.find(x => x.pharmacy_id === pharmacyId);
+   if(!selected || !["owner","pharmacist"].includes(selected.role))
+    throw new Error("Select your owner or pharmacist pharmacy membership first.");
+   const batchId = $("batchId").value.trim();
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId))
+    throw new Error("Enter a valid draft batch ID.");
+   const file = $("csvFile").files[0];
+   if(!file) throw new Error("Choose a CSV file first.");
+   if(!file.name.toLowerCase().endsWith(".csv")) throw new Error("Choose a .csv file.");
+   if(file.size < 1 || file.size > 10*1024*1024) throw new Error("File must be no larger than 10 MB.");
+   if(!confirm("Upload "+file.name+" to batch "+batchId+"? This stores a private source file and metadata only. It does not change stock.")) return;
+   const form = new FormData();
+   form.append("batch_id",batchId);
+   form.append("file",file,file.name);
+   show("Uploading CSV to private staging storage. Please wait and do not tap again...");
+   const {data,error} = await supabaseClient.functions.invoke("seju-inventory-import",{
+    method:"POST",body:form
    });
    if(error) {
     let details = error.message;
@@ -116,10 +160,11 @@ small{color:#526675}
     } catch(_) {}
     throw new Error(details);
    }
-   show("FUNCTION RESPONSE\n"+JSON.stringify(data,null,2));
-  } catch(e) { show("TEST RESULT\n"+e.message); }
-  finally { $("test").disabled = false; }
+   show("UPLOAD RESPONSE\n"+JSON.stringify(data,null,2));
+  } catch(e) { show("UPLOAD RESULT\n"+e.message); }
+  finally { $("upload").disabled = false; }
  };
+
  $("signOut").onclick = async () => {
   await supabaseClient.auth.signOut();
   memberships = [];
