@@ -56,6 +56,8 @@ small{color:#526675}
 <input id="csvFile" type="file" accept=".csv,text/csv">
 <p><small>Maximum 10 MB and 500 data rows. The server checks the file. Only one source file can be attached to a draft.</small></p>
 <button id="upload" type="button">Upload CSV to private staging</button>
+<p class="note"><small>Parsing saves source rows and creates pending medicine mappings. It does not approve matches, validate the import, or change stock.</small></p>
+<button id="parse" type="button">Parse uploaded CSV and prepare mappings</button>
 <button id="signOut" class="alt" type="button">Sign out</button>
 </section>
 <div id="result" role="status">Enter your Supabase project details to begin.</div>
@@ -163,6 +165,34 @@ small{color:#526675}
    show("UPLOAD RESPONSE\n"+JSON.stringify(data,null,2));
   } catch(e) { show("UPLOAD RESULT\n"+e.message); }
   finally { $("upload").disabled = false; }
+ };
+
+ $("parse").onclick = async () => {
+  $("parse").disabled = true;
+  try {
+   const pharmacyId = $("pharmacy").value;
+   const selected = memberships.find(x => x.pharmacy_id === pharmacyId);
+   if(!selected || !["owner","pharmacist"].includes(selected.role))
+    throw new Error("Select your owner or pharmacist pharmacy membership first.");
+   const batchId = $("batchId").value.trim();
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId))
+    throw new Error("Enter a valid batch ID.");
+   if(!confirm("Parse the uploaded CSV for batch "+batchId+"? This saves source rows and pending mappings and changes the batch status from uploaded to parsed. It does NOT approve mappings, validate, or change stock.")) return;
+   show("Parsing uploaded CSV and preparing pending medicine mappings. Please wait...");
+   const {data,error} = await supabaseClient.functions.invoke("seju-inventory-import",{
+    method:"POST",body:{operation:"parse",batch_id:batchId}
+   });
+   if(error) {
+    let details = error.message;
+    try {
+     const response = error.context;
+     if(response && typeof response.json === "function") details += "\\n"+JSON.stringify(await response.json());
+    } catch(_) {}
+    throw new Error(details);
+   }
+   show("PARSE RESPONSE\\n"+JSON.stringify(data,null,2)+"\\nNext: inspect the result. No stock was changed.");
+  } catch(e) { show("PARSE RESULT\\n"+e.message); }
+  finally { $("parse").disabled = false; }
  };
 
  $("signOut").onclick = async () => {
