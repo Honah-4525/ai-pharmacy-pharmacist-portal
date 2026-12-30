@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#123b35">
+<title>SEJU Health | Reviewer Assignment</title>
+<style>
+:root{font-family:Arial,Helvetica,sans-serif;color:#172b27;background:#f3f7f5}
+*{box-sizing:border-box}body{margin:0}header{background:#123b35;color:#fff;padding:22px 18px}
+.brand{font-size:12px;letter-spacing:1.8px;font-weight:700;color:#b9ddd2}
+h1{font-size:24px;margin:8px 0 4px}header p{margin:0;color:#d5e7e1;font-size:14px}
+main{max-width:760px;margin:22px auto;padding:0 14px 40px}
+.panel{background:#fff;border:1px solid #dce7e2;border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 2px 8px #183d3210}
+h2{font-size:18px;margin:0 0 12px}label{display:block;font-size:13px;font-weight:700;margin:12px 0 6px}
+input{width:100%;padding:12px;border:1px solid #c8d8d1;border-radius:9px;font:inherit;background:#fff}
+button{border:0;border-radius:9px;padding:12px 15px;font-weight:700;font-size:14px;cursor:pointer;background:#176b55;color:#fff;margin:10px 8px 0 0}
+button.secondary{background:#e8f0ed;color:#19463a}button:disabled{opacity:.5;cursor:not-allowed}
+.muted{color:#62736d;font-size:13px;line-height:1.5}.status{padding:11px 13px;border-radius:9px;background:#edf4f1;color:#244b40;margin:12px 0;font-size:13px;white-space:pre-wrap}
+.status.error{background:#fff0ef;color:#8d2925}.hidden{display:none!important}
+.item{padding:12px;background:#f7faf8;border:1px solid #e1ebe6;border-radius:10px;margin:10px 0;overflow-wrap:anywhere}
+.item strong{display:block;font-size:13px;margin-bottom:5px}.item code{font-size:12px}
+footer{text-align:center;color:#6b7d76;font-size:12px;padding:10px}
+@media(max-width:560px){h1{font-size:21px}.panel{padding:14px}button{width:100%;margin-right:0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">SEJU HEALTH TECHNOLOGIES</div>
+  <h1>Reviewer Assignment</h1>
+  <p>Healthcare, Connected · Staging administration workspace</p>
+</header>
+<main>
+  <section id="loginPanel" class="panel">
+    <h2>Assignment officer sign in</h2>
+    <p class="muted">Sign in with the authorized SEJU staging assignment account. This page does not create accounts or store your password.</p>
+    <label for="email">Email address</label>
+    <input id="email" type="email" autocomplete="username" value="admin@gmail.com">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Your Supabase account password">
+    <button id="signInBtn" type="button">Sign in</button>
+    <div id="loginStatus" class="status hidden" role="status"></div>
+  </section>
+
+  <section id="workspace" class="hidden">
+    <div class="panel">
+      <h2>Assignment details</h2>
+      <div id="signedInAs" class="muted"></div>
+      <div class="item"><strong>Submission to assign</strong><code>950333eb-c745-44b8-abea-1ca7d6d0bd55</code><div class="muted">Status previously verified: submitted</div></div>
+      <div class="item"><strong>Receiving reviewer</strong><code>adminreview1@gmail.com</code><div class="muted">Active platform reviewer · No assignment authority</div></div>
+      <p class="muted">The secure server-side gateway will re-check your assignment authority, reviewer status, submission status, and snapshot integrity. A duplicate active assignment will be rejected.</p>
+      <button id="assignBtn" type="button">Assign submission to reviewer</button>
+      <button id="signOutBtn" class="secondary" type="button">Sign out</button>
+      <div id="mainStatus" class="status hidden" role="status"></div>
+    </div>
+  </section>
+  <footer>SEJU staging only · Assignment only · No approval · No stock posting · No production actions</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(() => {
+  "use strict";
+  const SUPABASE_URL = "https://vnvzgmeoywpcsqwuqnbg.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_qR-4p3lVHiVCWwKvudvm5g__ehfkwtT";
+  const EXPECTED_OFFICER = "admin@gmail.com";
+  const SUBMISSION_ID = "950333eb-c745-44b8-abea-1ca7d6d0bd55";
+  const REVIEWER_USER_ID = "75a09cdd-a482-4bcb-b9cb-464b8656cfcb";
+  const REVIEWER_EMAIL = "adminreview1@gmail.com";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  const $ = id => document.getElementById(id);
+  let busy = false;
+
+  function status(el, message, error=false) {
+    el.textContent = message;
+    el.classList.remove("hidden","error");
+    if(error) el.classList.add("error");
+  }
+  function setBusy(value) {
+    busy=value;
+    document.querySelectorAll("button").forEach(b=>b.disabled=value);
+  }
+  function showLogin() {
+    $("workspace").classList.add("hidden");
+    $("loginPanel").classList.remove("hidden");
+  }
+  function showWorkspace(user) {
+    $("loginPanel").classList.add("hidden");
+    $("workspace").classList.remove("hidden");
+    $("signedInAs").textContent="Signed in as "+(user.email||"unknown account");
+    if((user.email||"").toLowerCase()!==EXPECTED_OFFICER) {
+      $("assignBtn").disabled=true;
+      status($("mainStatus"),"This page is restricted to the authorized assignment account "+EXPECTED_OFFICER+". Sign out and use that account.",true);
+    } else {
+      $("assignBtn").disabled=false;
+      status($("mainStatus"),"Signed in. Ready to request the secure assignment.");
+    }
+  }
+
+  $("signInBtn").addEventListener("click",async()=>{
+    if(busy)return;
+    const email=$("email").value.trim();
+    const password=$("password").value;
+    if(!email||!password){status($("loginStatus"),"Enter your email and password.",true);return;}
+    setBusy(true);
+    try{
+      const {data,error}=await client.auth.signInWithPassword({email,password});
+      if(error)throw error;
+      $("password").value="";
+      showWorkspace(data.user);
+    }catch(e){status($("loginStatus"),e.message||"Sign-in failed.",true);}
+    finally{setBusy(false);}
+  });
+
+  $("assignBtn").addEventListener("click",async()=>{
+    if(busy)return;
+    const {data:{user}}=await client.auth.getUser();
+    if(!user||String(user.email||"").toLowerCase()!==EXPECTED_OFFICER){
+      status($("mainStatus"),"Sign in as the authorized assignment officer first.",true);
+      return;
+    }
+    const confirmed=confirm("Assign the submitted SEJU staging submission to "+REVIEWER_EMAIL+"? This creates an assignment only. It does not approve the submission or post stock.");
+    if(!confirmed)return;
+    setBusy(true);
+    status($("mainStatus"),"Sending assignment request to the secure SEJU gateway…");
+    try{
+      const {data,error}=await client.functions.invoke("seju-inventory-import",{
+        body:{
+          operation:"assign_reviewer",
+          submission_id:SUBMISSION_ID,
+          reviewer_user_id:REVIEWER_USER_ID
+        }
+      });
+      if(error)throw error;
+      if(!data||data.ok!==true||data.stock_posted!==false||!data.result){
+        throw new Error((data&&data.database_error_message)||"The gateway did not return the expected assignment confirmation. Verify the assignment record before retrying.");
+      }
+      status($("mainStatus"),"Assignment successful. Reviewer: "+REVIEWER_EMAIL+"\nAssignment ID: "+data.result+"\nStock posted: No. Submission approved: No.");
+      $("assignBtn").disabled=true;
+    }catch(e){
+      const detail=e&&e.context&&e.context.error?e.context.error:null;
+      status($("mainStatus"),(detail&&detail.database_error_message)||e.message||"Assignment request failed. Do not retry until the assignment record has been checked.",true);
+    }finally{setBusy(false);}
+  });
+
+  $("signOutBtn").addEventListener("click",async()=>{
+    setBusy(true);
+    try{const {error}=await client.auth.signOut();if(error)throw error;showLogin();}
+    catch(e){status($("mainStatus"),e.message||"Sign-out failed.",true);}
+    finally{setBusy(false);}
+  });
+
+  client.auth.getSession().then(({data,error})=>{
+    if(error){status($("loginStatus"),error.message,true);return;}
+    if(data.session&&data.session.user)showWorkspace(data.session.user);
+  });
+  client.auth.onAuthStateChange((_event,session)=>{
+    if(!session)showLogin();
+    else showWorkspace(session.user);
+  });
+})();
+</script>
+</body>
+</html>
