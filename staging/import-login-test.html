@@ -60,6 +60,9 @@ small{color:#526675}
 <button id="parse" type="button">Parse uploaded CSV and prepare mappings</button>
 <p class="note"><small>Confirm the previously approved catalogue match. This action does not validate the import or change stock.</small></p>
 <button id="confirmMapping" type="button">Confirm approved medicine mapping</button>
+<p class="note"><small>Validation checks the uploaded rows and confirmed medicine mappings. It does not post stock.</small></p>
+<button id="validateImport" type="button">Validate import</button>
+
 <button id="signOut" class="alt" type="button">Sign out</button>
 </section>
 <div id="result" role="status">Enter your Supabase project details to begin.</div>
@@ -224,6 +227,35 @@ small{color:#526675}
    show("MAPPING CONFIRMATION RESPONSE\\n"+JSON.stringify(data,null,2)+"\\nPlease review this result before proceeding to validation.");
   } catch(e) { show("MAPPING CONFIRMATION ERROR\\n"+e.message); }
   finally { $("confirmMapping").disabled = false; }
+ };
+
+
+ $("validateImport").onclick = async () => {
+  $("validateImport").disabled = true;
+  try {
+   const pharmacyId = $("pharmacy").value;
+   const selected = memberships.find(x => x.pharmacy_id === pharmacyId);
+   if(!selected || !["owner","pharmacist"].includes(selected.role))
+    throw new Error("Select your owner or pharmacist pharmacy membership first.");
+   const batchId = $("batchId").value.trim();
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId))
+    throw new Error("Enter the existing draft batch ID.");
+   if(!confirm("Validate import batch "+batchId+"? This checks the parsed rows and confirmed mappings. It does NOT post stock.")) return;
+   show("Validating import. Please wait...");
+   const {data,error} = await supabaseClient.functions.invoke("seju-inventory-import",{
+    method:"POST",body:{operation:"validate",batch_id:batchId}
+   });
+   if(error) {
+    let details = error.message;
+    try {
+     const response = error.context;
+     if(response && typeof response.json === "function") details += "\\n"+JSON.stringify(await response.json(),null,2);
+    } catch(_) {}
+    throw new Error(details);
+   }
+   show("IMPORT VALIDATION RESPONSE\\n"+JSON.stringify(data,null,2)+"\\nReview the result. No stock was posted.");
+  } catch(e) { show("IMPORT VALIDATION ERROR\\n"+e.message); }
+  finally { $("validateImport").disabled = false; }
  };
 
  $("signOut").onclick = async () => {
