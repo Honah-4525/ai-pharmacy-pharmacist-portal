@@ -51,7 +51,7 @@ small{color:#526675}
 <button id="test" type="button">Create new test draft batch</button>
 </details>
 <label for="batchId">Existing draft batch ID</label>
-<input id="batchId" type="text" value="b4683667-f75c-41bf-9ca0-5d86a48cc0f6" autocomplete="off">
+<input id="batchId" type="text" value="383bc551-13ef-4ff6-a971-f9b064d88638" autocomplete="off">
 <label for="csvFile">Choose CSV file</label>
 <input id="csvFile" type="file" accept=".csv,text/csv">
 <p><small>Maximum 10 MB and 500 data rows. The server checks the file. Only one source file can be attached to a draft.</small></p>
@@ -62,6 +62,8 @@ small{color:#526675}
 <button id="confirmMapping" type="button">Confirm approved medicine mapping</button>
 <p class="note"><small>Validation checks the uploaded rows and confirmed medicine mappings. It does not post stock.</small></p>
 <button id="validateImport" type="button">Validate import</button>
+<p class="note"><small>After successful validation, create an immutable submission for review. This does not approve the submission or post stock.</small></p>
+<button id="createSubmission" type="button">Create import submission</button>
 
 <button id="signOut" class="alt" type="button">Sign out</button>
 </section>
@@ -256,6 +258,36 @@ small{color:#526675}
    show("IMPORT VALIDATION RESPONSE\\n"+JSON.stringify(data,null,2)+"\\nReview the result. No stock was posted.");
   } catch(e) { show("IMPORT VALIDATION ERROR\\n"+e.message); }
   finally { $("validateImport").disabled = false; }
+ };
+
+ $("createSubmission").onclick = async () => {
+  $("createSubmission").disabled = true;
+  try {
+   const pharmacyId = $("pharmacy").value;
+   const selected = memberships.find(x => x.pharmacy_id === pharmacyId);
+   if(!selected || !["owner","pharmacist"].includes(selected.role))
+    throw new Error("Select your owner or pharmacist pharmacy membership first.");
+   const batchId = $("batchId").value.trim();
+   if(batchId !== "383bc551-13ef-4ff6-a971-f9b064d88638")
+    throw new Error("For this staging test, use the existing validated batch ID: 383bc551-13ef-4ff6-a971-f9b064d88638");
+   if(!confirm("Create one immutable submission for validated batch "+batchId+"? This changes the batch status to submitted. It does NOT approve the submission or post stock.")) return;
+   show("Creating the import submission. Please wait and do not tap again...");
+   const {data,error} = await supabaseClient.functions.invoke("seju-inventory-import",{
+    method:"POST",body:{operation:"create_submission",batch_id:batchId}
+   });
+   if(error) {
+    let details = error.message;
+    try {
+     const response = error.context;
+     if(response && typeof response.json === "function") details += "\\n"+JSON.stringify(await response.json(),null,2);
+    } catch(_) {}
+    throw new Error(details);
+   }
+   if(!data?.ok || !data?.submission_id || data.stock_posted !== false)
+    throw new Error("Unexpected response: "+JSON.stringify(data,null,2));
+   show("SUBMISSION CREATED\\n"+JSON.stringify(data,null,2)+"\\nStock was not posted. Do not tap again; next we will verify the database record.");
+  } catch(e) { show("SUBMISSION RESULT\\n"+e.message); }
+  finally { $("createSubmission").disabled = false; }
  };
 
  $("signOut").onclick = async () => {
