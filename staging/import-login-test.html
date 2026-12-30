@@ -58,6 +58,8 @@ small{color:#526675}
 <button id="upload" type="button">Upload CSV to private staging</button>
 <p class="note"><small>Parsing saves source rows and creates pending medicine mappings. It does not approve matches, validate the import, or change stock.</small></p>
 <button id="parse" type="button">Parse uploaded CSV and prepare mappings</button>
+<p class="note"><small>Confirm the previously approved catalogue match. This action does not validate the import or change stock.</small></p>
+<button id="confirmMapping" type="button">Confirm approved medicine mapping</button>
 <button id="signOut" class="alt" type="button">Sign out</button>
 </section>
 <div id="result" role="status">Enter your Supabase project details to begin.</div>
@@ -193,6 +195,35 @@ small{color:#526675}
    show("PARSE RESPONSE\\n"+JSON.stringify(data,null,2)+"\\nNext: inspect the result. No stock was changed.");
   } catch(e) { show("PARSE RESULT\\n"+e.message); }
   finally { $("parse").disabled = false; }
+ };
+
+
+ $("confirmMapping").onclick = async () => {
+  $("confirmMapping").disabled = true;
+  try {
+   const pharmacyId = $("pharmacy").value;
+   const selected = memberships.find(x => x.pharmacy_id === pharmacyId);
+   if(!selected || !["owner","pharmacist"].includes(selected.role))
+    throw new Error("Select your owner or pharmacist pharmacy membership first.");
+   const mappingId = "d880918f-3115-4ee0-80db-ced30fc1a7e9";
+   const medicineId = "63fc924b-1143-442c-8a0f-33a3c05a3607";
+   if(!confirm("Confirm this approved medicine mapping?\\n\\nPending mapping: "+mappingId+"\\nCatalogue medicine: "+medicineId+"\\n\\nThis does not create a medicine or change stock.")) return;
+   show("Confirming approved mapping using your signed-in session. Please wait...");
+   const {data,error} = await supabaseClient.functions.invoke("seju-inventory-import",{
+    method:"POST",
+    body:{operation:"confirm_mapping",mapping_id:mappingId,medicine_id:medicineId}
+   });
+   if(error) {
+    let details = error.message;
+    try {
+     const response = error.context;
+     if(response && typeof response.json === "function") details += "\\n"+JSON.stringify(await response.json(),null,2);
+    } catch(_) {}
+    throw new Error(details);
+   }
+   show("MAPPING CONFIRMATION RESPONSE\\n"+JSON.stringify(data,null,2)+"\\nPlease review this result before proceeding to validation.");
+  } catch(e) { show("MAPPING CONFIRMATION ERROR\\n"+e.message); }
+  finally { $("confirmMapping").disabled = false; }
  };
 
  $("signOut").onclick = async () => {
